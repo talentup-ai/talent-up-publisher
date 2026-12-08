@@ -1,0 +1,123 @@
+export type Platform =
+  | "instagram"
+  | "facebook"
+  | "youtube"
+  | "linkedin"
+  | "tiktok"
+  | "portfolio_article";
+
+export interface ArticleFaq {
+  question: string;
+  answer: string;
+}
+
+export interface ArticleDraft {
+  title: string;
+  slug: string;
+  summary: string;
+  content_markdown: string;
+  faqs: ArticleFaq[];
+  tags: string[];
+}
+
+export type OAuthProvider = "meta" | "youtube" | "linkedin" | "tiktok";
+
+export type JobStatus =
+  | "queued"
+  | "processing"
+  | "scheduled_native"
+  | "published"
+  | "sent_to_draft"
+  | "failed";
+
+export type TikTokMode = "DRAFT_INBOX" | "DIRECT_POST";
+export type YouTubePrivacy = "public" | "private" | "unlisted";
+export type LinkedInTargetType = "person" | "organization";
+
+export interface AppSettings {
+  id: number;
+  default_ig_collab: string;
+  tiktok_mode: TikTokMode;
+  youtube_default_privacy: YouTubePrivacy;
+  linkedin_target_type: LinkedInTargetType;
+  linkedin_organization_urn: string;
+  updated_at: string;
+}
+
+export interface OAuthTokenRow {
+  provider: OAuthProvider;
+  access_token_enc: string;
+  refresh_token_enc: string | null;
+  expires_at: string | null;
+  account_name: string | null;
+  metadata: Record<string, unknown>;
+  updated_at: string;
+}
+
+export interface PostRow {
+  id: string;
+  file_name: string;
+  r2_key: string;
+  video_url: string;
+  file_size_bytes: number | null;
+  duration_seconds: number | null;
+  global_caption: string;
+  scheduled_at: string;
+  r2_deleted_at: string | null;
+  article_draft: ArticleDraft | null;
+  canonical_article_url: string | null;
+  created_at: string;
+}
+
+export interface PlatformJobRow {
+  id: string;
+  post_id: string;
+  platform: Platform;
+  status: JobStatus;
+  custom_title: string | null;
+  custom_caption: string | null;
+  ig_collab_username: string | null;
+  scheduled_at: string;
+  external_id: string | null;
+  external_url: string | null;
+  error_message: string | null;
+  locked_at: string | null;
+  published_at: string | null;
+  updated_at: string;
+}
+
+export interface PostWithJobs extends PostRow {
+  platform_jobs: PlatformJobRow[];
+}
+
+export interface PublishInput {
+  post: PostRow;
+  job: PlatformJobRow;
+  settings: AppSettings;
+  caption: string;
+  title: string;
+}
+
+export interface PublishResult {
+  status: "scheduled_native" | "published" | "sent_to_draft";
+  externalId?: string;
+  externalUrl?: string;
+}
+
+export const ALL_PLATFORMS: Platform[] = [
+  "instagram",
+  "facebook",
+  "youtube",
+  "linkedin",
+  "tiktok",
+  "portfolio_article",
+];
+
+export const PLATFORM_LABELS: Record<Platform, string> = {
+  instagram: "Instagram Reels",
+  facebook: "Facebook Reels",
+  youtube: "YouTube Shorts",
+  linkedin: "LinkedIn Video",
+  tiktok: "TikTok",
+  portfolio_article: "Artikel Portfolio",
+};

@@ -1,0 +1,124 @@
+import crypto from "crypto";
+import { NextResponse } from "next/server";
+import { isAuthenticated } from "@/lib/auth";
+import type { OAuthProvider } from "@/lib/types";
+
+function getAppUrl(request: Request): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+  if (configured) return configured;
+  return new URL(request.url).origin;
+}
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ provider: string }> }
+) {
+  if (!(await isAuthenticated())) {
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
+
+  const { provider } = await context.params;
+  const appUrl = getAppUrl(request);
+  const redirectUri = `${appUrl}/api/oauth/${provider}/callback`;
+  const state = crypto.randomBytes(16).toString("hex");
+  const reqUrl = new URL(request.url);
+
+  let authUrl: string;
+
+  switch (provider as OAuthProvider) {
+    case "meta": {
+      const clientId = process.env.META_APP_ID;
+      if (!clientId) {
+        return NextResponse.redirect(
+          `${appUrl}/settings?error=${encodeURIComponent("META_APP_ID belum diisi di .env")}`
+        );
+      }
+      const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        state,
+        response_type: "code",
+        scope:
+          "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish",
+      });
+      authUrl = `https://www.facebook.com/v22.0/dialog/oauth?${params.toString()}`;
+      break;
+    }
+
+    case "youtube": {
+      const clientId = process.env.GOOGLE_CLIENT_ID;
+      if (!clientId) {
+        return NextResponse.redirect(
+          `${appUrl}/settings?error=${encodeURIComponent("GOOGLE_CLIENT_ID belum diisi di .env")}`
+        );
+      }
+      const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        state,
+        response_type: "code",
+        access_type: "offline",
+        prompt: "consent",
+        scope:
+          "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly",
+      });
+      authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+      break;
+    }
+
+    case "linkedin": {
+      const clientId = process.env.LINKEDIN_CLIENT_ID;
+      if (!clientId) {
+        return NextResponse.redirect(
+          `${appUrl}/settings?error=${encodeURIComponent("LINKEDIN_CLIENT_ID belum diisi di .env")}`
+        );
+      }
+      const includeOrg = reqUrl.searchParams.get("org") === "1";
+      const scope = includeOrg
+        ? "openid profile w_member_social w_organization_social"
+        : "openid profile w_member_social";
+      const params = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        state,
+        scope,
+      });
+      authUrl = `https://www.linkedin.com/oauth/v2/authorization?${params.toString()}`;
+      break;
+    }
+
+    case "tiktok": {
+      const clientKey = process.env.TIKTOK_CLIENT_KEY;
+      if (!clientKey) {
+        return NextResponse.redirect(
+          `${appUrl}/settings?error=${encodeURIComponent("TIKTOK_CLIENT_KEY belum diisi di .env")}`
+        );
+      }
+      const params = new URLSearchParams({
+        client_key: clientKey,
+        response_type: "code",
+        scope: "user.info.basic,video.upload,video.publish",
+        redirect_uri: redirectUri,
+        state,
+      });
+      authUrl = `https://www.tiktok.com/v2/auth/authorize/?${params.toString()}`;
+      break;
+    }
+
+    default:
+      return NextResponse.redirect(
+        `${appUrl}/settings?error=${encodeURIComponent("Provider OAuth tidak dikenal.")}`
+      );
+  }
+
+  const res = NextResponse.redirect(authUrl);
+  res.cookies.set(`oauth_state_${provider}`, state, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 600,
+  });
+  return res;
+}

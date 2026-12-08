@@ -1,0 +1,128 @@
+import { NextResponse } from "next/server";
+import { isAuthenticated } from "@/lib/auth";
+import { getSupabaseAdmin } from "@/lib/supabase";
+import type { ArticleDraft, Platform } from "@/lib/types";
+import { ALL_PLATFORMS } from "@/lib/types";
+
+interface BatchPostInput {
+  fileName: string;
+  r2Key: string;
+  videoUrl: string;
+  fileSizeBytes?: number;
+  durationSeconds?: number;
+  globalCaption: string;
+  scheduledAt: string;
+  platforms: Platform[];
+  articleDraft?: ArticleDraft | null;
+  overrides?: Partial<
+    Record<
+      Platform,
+      {
+        customTitle?: string;
+        customCaption?: string;
+        igCollabUsername?: string;
+      }
+    >
+  >;
+}
+
+export async function GET() {
+  if (!(await isAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const sb = getSupabaseAdmin();
+    const { data, error } = await sb
+      .from("posts")
+      .select("*, platform_jobs(*)")
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ posts: data ?? [] });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Gagal memuat daftar post.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  if (!(await isAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = (await request.json()) as { items?: BatchPostInput[] };
+    const items = body.items ?? [];
+    if (!Array.isArray(items) || items.length === 0) {
+      return NextResponse.json({ error: "Minimal 1 video diperlukan." }, { status: 400 });
+    }
+
+    const sb = getSupabaseAdmin();
+    const createdPostIds: string[] = [];
+
+    for (const item of items) {
+      const validPlatforms = (item.platforms ?? []).filter((p) => ALL_PLATFORMS.includes(p));
+      if (!item.r2Key || !item.videoUrl || !item.scheduledAt || validPlatforms.length === 0) {
+        return NextResponse.json(
+          { error: `Data tidak lengkap untuk video "${item.fileName || "tanpa nama"}".` },
+          { status: 400 }
+        );
+      }
+
+      const { data: post, error: postErr } = await sb
+        .from("posts")
+        .insert({
+          file_name: item.fileName,
+          r2_key: item.r2Key,
+          video_url: item.videoUrl,
+          file_size_bytes: item.fileSizeBytes ?? null,
+          duration_seconds: item.durationSeconds ?? null,
+          global_caption: item.globalCaption ?? "",
+          scheduled_at: new Date(item.scheduledAt).toISOString(),
+          article_draft: item.articleDraft ?? null,
+        })
+        .select("id")
+        .single();
+
+      if (postErr || !post) {
+        return NextResponse.json(
+          { error: `Gagal menyimpan post: ${postErr?.message || "unknown"}` },
+          { status: 500 }
+        );
+      }
+
+      const jobsToInsert = validPlatforms.map((platform) => {
+        const ov = item.overrides?.[platform];
+        return {
+          post_id: post.id,
+          platform,
+          status: "queued",
+          custom_title: ov?.customTitle?.trim() || null,
+          custom_caption: ov?.customCaption?.trim() || null,
+          ig_collab_username:
+            platform === "instagram" ? ov?.igCollabUsername?.trim() || null : null,
+          scheduled_at: new Date(item.scheduledAt).toISOString(),
+        };
+      });
+
+      const { error: jobsErr } = await sb.from("platform_jobs").insert(jobsToInsert);
+      if (jobsErr) {
+        return NextResponse.json(
+          { error: `Gagal membuat antrean platform: ${jobsErr.message}` },
+          { status: 500 }
+        );
+      }
+
+      createdPostIds.push(post.id);
+    }
+
+    return NextResponse.json({ ok: true, count: createdPostIds.length, postIds: createdPostIds });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Gagal menjadwalkan batch video.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

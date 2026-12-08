@@ -1,0 +1,178 @@
+import { decryptSecret } from "@/lib/crypto";
+import { getDecryptedOAuthToken } from "@/lib/supabase";
+import type { PublishInput, PublishResult } from "@/lib/types";
+
+const GRAPH_VERSION = "v22.0";
+const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function getMetaCredentials() {
+  const token = await getDecryptedOAuthToken("meta");
+  if (!token) {
+    throw new Error("Akun Meta (Instagram & Facebook) belum terhubung. Hubungkan di halaman Settings.");
+  }
+  const igUserId = String(token.metadata.ig_user_id || "");
+  const fbPageId = String(token.metadata.fb_page_id || "");
+  const fbPageTokenEnc = String(token.metadata.fb_page_token_enc || "");
+  const fbPageToken = fbPageTokenEnc ? decryptSecret(fbPageTokenEnc) : token.accessToken;
+
+  return {
+    userAccessToken: token.accessToken,
+    igUserId,
+    fbPageId,
+    fbPageToken,
+  };
+}
+
+export async function publishInstagramReel(input: PublishInput): Promise<PublishResult> {
+  const { userAccessToken, igUserId } = await getMetaCredentials();
+  if (!igUserId) {
+    throw new Error(
+      "Instagram Business Account ID tidak ditemukan. Pastikan akun IG Talent Up bertipe Business/Creator dan terhubung ke Facebook Page."
+    );
+  }
+
+  const collabRaw = (input.job.ig_collab_username ?? input.settings.default_ig_collab ?? "").trim();
+  const collabHandle = collabRaw.replace(/^@/, "");
+
+  const createParams = new URLSearchParams({
+    media_type: "REELS",
+    video_url: input.post.video_url,
+    caption: input.caption,
+    share_to_feed: "true",
+    access_token: userAccessToken,
+  });
+
+  if (collabHandle) {
+    createParams.set("collaborators", JSON.stringify([collabHandle]));
+  }
+
+  // 1. Buat media container
+  const createRes = await fetch(`${GRAPH_BASE}/${igUserId}/media`, {
+    method: "POST",
+    body: createParams,
+  });
+  const createData = (await createRes.json()) as { id?: string; error?: { message?: string } };
+  if (!createRes.ok || !createData.id) {
+    throw new Error(`Instagram create container gagal: ${createData.error?.message || createRes.statusText}`);
+  }
+
+  const creationId = createData.id;
+
+  // 2. Polling sampai video selesai diproses Meta
+  let ready = false;
+  for (let i = 0; i < 15; i++) {
+    await sleep(4000);
+    const statusRes = await fetch(
+      `${GRAPH_BASE}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(userAccessToken)}`
+    );
+    const statusData = (await statusRes.json()) as {
+      status_code?: string;
+      status?: string;
+      error?: { message?: string };
+    };
+    if (statusData.status_code === "FINISHED") {
+      ready = true;
+      break;
+    }
+    if (statusData.status_code === "ERROR" || statusData.status_code === "EXPIRED") {
+      throw new Error(`Instagram transcoding gagal: ${statusData.status || statusData.status_code}`);
+    }
+  }
+
+  if (!ready) {
+    throw new Error("Instagram masih memproses video (timeout). Coba klik Retry beberapa saat lagi.");
+  }
+
+  // 3. Publish media container
+  const publishParams = new URLSearchParams({
+    creation_id: creationId,
+    access_token: userAccessToken,
+  });
+  const publishRes = await fetch(`${GRAPH_BASE}/${igUserId}/media_publish`, {
+    method: "POST",
+    body: publishParams,
+  });
+  const publishData = (await publishRes.json()) as { id?: string; error?: { message?: string } };
+  if (!publishRes.ok || !publishData.id) {
+    throw new Error(`Instagram publish gagal: ${publishData.error?.message || publishRes.statusText}`);
+  }
+
+  return {
+    status: "published",
+    externalId: publishData.id,
+  };
+}
+
+export async function publishFacebookReel(input: PublishInput): Promise<PublishResult> {
+  const { fbPageId, fbPageToken } = await getMetaCredentials();
+  if (!fbPageId) {
+    throw new Error("Facebook Page ID tidak ditemukan. Hubungkan ulang Meta di halaman Settings.");
+  }
+
+  // 1. Start upload session
+  const startRes = await fetch(`${GRAPH_BASE}/${fbPageId}/video_reels`, {
+    method: "POST",
+    body: new URLSearchParams({
+      upload_phase: "start",
+      access_token: fbPageToken,
+    }),
+  });
+  const startData = (await startRes.json()) as {
+    video_id?: string;
+    upload_url?: string;
+    error?: { message?: string };
+  };
+  if (!startRes.ok || !startData.video_id || !startData.upload_url) {
+    throw new Error(`Facebook Reels start gagal: ${startData.error?.message || startRes.statusText}`);
+  }
+
+  // 2. Upload via hosted file_url (Cloudflare R2 public URL)
+  const uploadRes = await fetch(startData.upload_url, {
+    method: "POST",
+    headers: {
+      Authorization: `OAuth ${fbPageToken}`,
+      file_url: input.post.video_url,
+    },
+  });
+  const uploadData = (await uploadRes.json()) as { success?: boolean; error?: { message?: string } };
+  if (!uploadRes.ok || uploadData.error) {
+    throw new Error(`Facebook Reels upload gagal: ${uploadData.error?.message || uploadRes.statusText}`);
+  }
+
+  // 3. Finish: gunakan native schedule jika >= 12 menit & <= 29 hari ke depan
+  const scheduledUnix = Math.floor(new Date(input.job.scheduled_at).getTime() / 1000);
+  const nowUnix = Math.floor(Date.now() / 1000);
+  const deltaSeconds = scheduledUnix - nowUnix;
+  const canNativeSchedule = deltaSeconds >= 12 * 60 && deltaSeconds <= 29 * 24 * 60 * 60;
+
+  const finishParams = new URLSearchParams({
+    upload_phase: "finish",
+    video_id: startData.video_id,
+    description: input.caption,
+    video_state: canNativeSchedule ? "SCHEDULED" : "PUBLISHED",
+    access_token: fbPageToken,
+  });
+
+  if (canNativeSchedule) {
+    finishParams.set("scheduled_publish_time", String(scheduledUnix));
+  }
+
+  const finishRes = await fetch(`${GRAPH_BASE}/${fbPageId}/video_reels`, {
+    method: "POST",
+    body: finishParams,
+  });
+  const finishData = (await finishRes.json()) as { success?: boolean; error?: { message?: string } };
+  if (!finishRes.ok || finishData.error) {
+    throw new Error(`Facebook Reels finish gagal: ${finishData.error?.message || finishRes.statusText}`);
+  }
+
+  return {
+    status: canNativeSchedule ? "scheduled_native" : "published",
+    externalId: startData.video_id,
+    externalUrl: `https://www.facebook.com/reel/${startData.video_id}`,
+  };
+}

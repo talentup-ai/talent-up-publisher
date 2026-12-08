@@ -1,0 +1,21 @@
+name: Talent Up Scheduled Publisher
+
+on:
+  schedule:
+    # Jalan otomatis setiap 15 menit (24/7 gratis, tanpa VPS)
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  trigger-publisher:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /api/cron/publish
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
+            exit 1
+          fi
+          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/publish" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json"
