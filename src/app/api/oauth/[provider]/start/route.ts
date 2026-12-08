@@ -33,14 +33,22 @@ export async function GET(
           `${appUrl}/settings?error=${encodeURIComponent("META_APP_ID belum diisi di .env")}`
         );
       }
+      const configId = process.env.META_CONFIG_ID?.trim();
       const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
         state,
         response_type: "code",
-        scope:
-          "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish",
       });
+      if (configId) {
+        params.set("config_id", configId);
+        params.set("override_default_response_type", "true");
+      } else {
+        params.set(
+          "scope",
+          "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish"
+        );
+      }
       authUrl = `https://www.facebook.com/v22.0/dialog/oauth?${params.toString()}`;
       break;
     }
