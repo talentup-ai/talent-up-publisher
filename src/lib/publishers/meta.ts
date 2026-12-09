@@ -62,10 +62,10 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
 
   const creationId = createData.id;
 
-  // 2. Polling sampai video selesai diproses Meta
+  // 2. Polling cepat sampai video selesai diproses Meta (maks ~40s agar aman di batas 60s Vercel)
   let ready = false;
-  for (let i = 0; i < 15; i++) {
-    await sleep(4000);
+  for (let i = 0; i < 16; i++) {
+    await sleep(2500);
     const statusRes = await fetch(
       `${GRAPH_BASE}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(userAccessToken)}`
     );
@@ -101,9 +101,22 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
     throw new Error(`Instagram publish gagal: ${publishData.error?.message || publishRes.statusText}`);
   }
 
+  // 4. Ambil permalink asli IG Reels (best-effort) untuk tombol Lihat Post & social_links Portfolio
+  let externalUrl: string | undefined;
+  try {
+    const permRes = await fetch(
+      `${GRAPH_BASE}/${publishData.id}?fields=permalink&access_token=${encodeURIComponent(userAccessToken)}`
+    );
+    const permData = (await permRes.json()) as { permalink?: string };
+    if (permData.permalink) externalUrl = permData.permalink;
+  } catch {
+    // Optional
+  }
+
   return {
     status: "published",
     externalId: publishData.id,
+    externalUrl,
   };
 }
 
