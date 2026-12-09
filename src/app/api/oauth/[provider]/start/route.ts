@@ -103,10 +103,16 @@ export async function GET(
           `${appUrl}/settings?error=${encodeURIComponent("TIKTOK_CLIENT_KEY belum diisi di .env")}`
         );
       }
+      const includeDirect =
+        reqUrl.searchParams.get("direct") === "1" ||
+        process.env.TIKTOK_ENABLE_DIRECT_POST === "true";
+      const scope = includeDirect
+        ? "user.info.basic,video.upload,video.publish"
+        : "user.info.basic,video.upload";
       const params = new URLSearchParams({
         client_key: clientKey,
         response_type: "code",
-        scope: "user.info.basic,video.upload,video.publish",
+        scope,
         redirect_uri: redirectUri,
         state,
       });
