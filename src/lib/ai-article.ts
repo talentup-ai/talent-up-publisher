@@ -1,6 +1,11 @@
 import type { ArticleDraft } from "./types";
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const FALLBACK_GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-flash-latest",
+  "gemini-3.1-flash-lite",
+];
+const DEPRECATED_MODELS = new Set(["gemini-2.5-flash", "gemini-2.5-flash-lite"]);
 const INLINE_LIMIT_BYTES = 18 * 1024 * 1024; // 18 MB
 
 function slugify(text: string): string {
@@ -98,7 +103,11 @@ export async function generateArticleFromVideo(params: {
     );
   }
 
-  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const envModel = process.env.GEMINI_MODEL?.trim();
+  const candidateModels = [
+    ...(envModel && !DEPRECATED_MODELS.has(envModel) ? [envModel] : []),
+    ...FALLBACK_GEMINI_MODELS,
+  ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
   // Unduh video dari Supabase Storage agar Gemini bisa langsung mendengar audio & melihat visualnya
   const videoRes = await fetch(params.videoUrl);
@@ -166,37 +175,53 @@ Ketentuan tambahan:
 - tags wajib berisi 3 sampai 5 tag relevan (prioritaskan tag yang cocok dari: "Career", "Talent Up", "Remote Work", "HR Tech", "AI Tools", "Interview", "CV", "Leadership", "LinkedIn").`;
 
   try {
-    const genRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [mediaPart, { text: prompt }],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.4,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
-
-    const genData = (await genRes.json()) as {
+    let genData: {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       error?: { message?: string };
-    };
+    } = {};
+    let lastError = "Gemini generateContent gagal.";
+    let succeeded = false;
 
-    if (!genRes.ok) {
-      throw new Error(
-        `Gemini generateContent gagal (${genRes.status}): ${genData.error?.message || genRes.statusText}`
+    for (const model of candidateModels) {
+      const genRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          model
+        )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [mediaPart, { text: prompt }],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.4,
+              responseMimeType: "application/json",
+            },
+          }),
+        }
       );
+
+      genData = (await genRes.json().catch(() => ({}))) as typeof genData;
+      if (genRes.ok) {
+        succeeded = true;
+        break;
+      }
+
+      lastError = `Gemini (${model}) gagal (${genRes.status}): ${
+        genData.error?.message || genRes.statusText
+      }`;
+      // Coba model fallback berikutnya jika 404/503/429
+      if (genRes.status !== 404 && genRes.status !== 503 && genRes.status !== 429) {
+        break;
+      }
+    }
+
+    if (!succeeded) {
+      throw new Error(lastError);
     }
 
     const rawText = genData.candidates?.[0]?.content?.parts?.[0]?.text?.trim();

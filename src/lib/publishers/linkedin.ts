@@ -1,7 +1,7 @@
 import { getDecryptedOAuthToken } from "@/lib/supabase";
 import type { PublishInput, PublishResult } from "@/lib/types";
 
-const LINKEDIN_VERSION = "202502";
+const LINKEDIN_VERSION = "202602";
 
 function linkedInHeaders(accessToken: string, extra?: Record<string, string>) {
   return {

@@ -80,7 +80,7 @@ export async function GET(
 
         // 3. Ambil Facebook Page & Instagram Business Account yang terhubung
         const pagesRes = await fetch(
-          `https://graph.facebook.com/v22.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(finalToken)}`
+          `https://graph.facebook.com/v22.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username},connected_instagram_account{id,username}&access_token=${encodeURIComponent(finalToken)}`
         );
         const pagesData = (await pagesRes.json()) as {
           data?: Array<{
@@ -88,14 +88,17 @@ export async function GET(
             name: string;
             access_token: string;
             instagram_business_account?: { id: string; username?: string };
+            connected_instagram_account?: { id: string; username?: string };
           }>;
         };
 
         const pages = pagesData.data ?? [];
         const preferredPage =
-          pages.find((p) => p.instagram_business_account?.id) || pages[0];
+          pages.find((p) => p.instagram_business_account?.id || p.connected_instagram_account?.id) ||
+          pages[0];
 
-        const igAccount = preferredPage?.instagram_business_account;
+        const igAccount =
+          preferredPage?.instagram_business_account || preferredPage?.connected_instagram_account;
         const accountName = [
           igAccount?.username ? `IG @${igAccount.username}` : null,
           preferredPage?.name ? `FB ${preferredPage.name}` : null,
