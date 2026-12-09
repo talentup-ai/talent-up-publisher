@@ -133,6 +133,7 @@ export async function POST(request: Request) {
           sender?: { id?: string };
           recipient?: { id?: string };
           message?: { mid?: string; text?: string; is_echo?: boolean };
+          postback?: { mid?: string; title?: string; payload?: string };
         }>;
       }>;
     };
@@ -155,9 +156,8 @@ export async function POST(request: Request) {
       .order("created_at", { ascending: true });
 
     const rules = (rulesData ?? []) as AutomationRule[];
-    if (rules.length === 0) {
-      return NextResponse.json({ ok: true, skipped: "Belum ada aturan aktif" });
-    }
+    const DEFAULT_ICE_BREAKER_REPLY =
+      "Halo! Terima kasih sudah menghubungi Talent Up 🙌\n\nKamu bisa langsung akses semua program Talent Up, AI Career Tools, dan informasi lengkap di sini:\nhttps://nugrohoamdalportfolio.dpdns.org/bio";
 
     for (const entry of body.entry ?? []) {
       // A. Handle Instagram Comments
@@ -247,14 +247,76 @@ export async function POST(request: Request) {
         }
       }
 
-      // B. Handle Instagram Direct Messages (DM masuk)
+      // B. Handle Instagram Direct Messages (DM masuk) & Ice Breakers (messaging_postbacks)
       for (const msgEvent of entry.messaging ?? []) {
         const senderId = msgEvent.sender?.id || "";
+        if (!senderId || senderId === meta.igUserId) continue;
+
+        // B1. Ice Breaker / Postback button tap
+        if (msgEvent.postback) {
+          const title = msgEvent.postback.title?.trim() || "";
+          const payload = msgEvent.postback.payload?.trim() || "";
+          const postbackText = [title, payload].filter(Boolean).join(" ").trim();
+          const pbId = msgEvent.postback.mid || `${senderId}:${title}:${Math.floor(Date.now() / 60000)}`;
+          const eventId = `ig_postback:${pbId}`;
+          if (await alreadyProcessed(eventId)) continue;
+
+          const matched = rules.find(
+            (r) => r.trigger_type === "dm" && postbackText && matchesRule(r, postbackText)
+          );
+          const replyText = matched?.dm_text?.trim() || DEFAULT_ICE_BREAKER_REPLY;
+
+          try {
+            const dmRes = await fetch(
+              `${GRAPH_BASE}/${meta.igUserId}/messages?access_token=${encodeURIComponent(
+                meta.pageOrUserToken
+              )}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  recipient: { id: senderId },
+                  message: { text: replyText },
+                }),
+              }
+            );
+            const dmData = (await dmRes.json()) as { error?: { message?: string } };
+            if (!dmRes.ok) {
+              throw new Error(`Balas Ice Breaker gagal: ${dmData.error?.message || dmRes.statusText}`);
+            }
+
+            await recordLog({
+              ruleId: matched?.id ?? null,
+              eventId,
+              platform: "instagram",
+              triggerType: "dm",
+              senderUsername: senderId,
+              incomingText: `[Ice Breaker] ${title || payload || "Tapped"}`,
+              actionTaken: "Balas Ice Breaker DM",
+              status: "sent",
+            });
+          } catch (err) {
+            await recordLog({
+              ruleId: matched?.id ?? null,
+              eventId,
+              platform: "instagram",
+              triggerType: "dm",
+              senderUsername: senderId,
+              incomingText: `[Ice Breaker] ${title || payload || "Tapped"}`,
+              actionTaken: "Balas Ice Breaker DM",
+              status: "failed",
+              errorMessage: err instanceof Error ? err.message : String(err),
+            });
+          }
+          continue;
+        }
+
+        // B2. Normal DM text
         const mid = msgEvent.message?.mid || "";
         const text = msgEvent.message?.text?.trim() || "";
         const isEcho = Boolean(msgEvent.message?.is_echo);
 
-        if (!senderId || !mid || !text || isEcho || senderId === meta.igUserId) continue;
+        if (!mid || !text || isEcho) continue;
 
         const eventId = `ig_dm:${mid}`;
         if (await alreadyProcessed(eventId)) continue;
