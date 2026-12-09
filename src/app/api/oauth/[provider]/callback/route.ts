@@ -97,11 +97,72 @@ export async function GET(
           pages.find((p) => p.instagram_business_account?.id || p.connected_instagram_account?.id) ||
           pages[0];
 
-        const igAccount =
-          preferredPage?.instagram_business_account || preferredPage?.connected_instagram_account;
+        let fbPageId = preferredPage?.id ?? "";
+        let fbPageName = preferredPage?.name ?? "";
+        let fbPageAccessToken = preferredPage?.access_token ?? "";
+        let igUserId =
+          preferredPage?.instagram_business_account?.id ??
+          preferredPage?.connected_instagram_account?.id ??
+          "";
+        let igUsername =
+          preferredPage?.instagram_business_account?.username ??
+          preferredPage?.connected_instagram_account?.username ??
+          "";
+
+        // 4. Fallback ke debug_token -> granular_scopes (untuk Facebook Login for Business)
+        if (!fbPageId || !igUserId) {
+          const dbgRes = await fetch(
+            `https://graph.facebook.com/v22.0/debug_token?${new URLSearchParams({
+              input_token: finalToken,
+              access_token: `${appId}|${appSecret}`,
+            })}`
+          );
+          const dbgData = (await dbgRes.json().catch(() => ({}))) as {
+            data?: { granular_scopes?: Array<{ scope: string; target_ids?: string[] }> };
+          };
+          const scopes = dbgData.data?.granular_scopes ?? [];
+
+          if (!fbPageId) {
+            const pageScope = scopes.find(
+              (s) =>
+                (s.scope === "pages_manage_posts" || s.scope === "pages_show_list") &&
+                s.target_ids &&
+                s.target_ids.length > 0
+            );
+            if (pageScope?.target_ids?.[0]) {
+              fbPageId = pageScope.target_ids[0];
+              const pInfo = (await (
+                await fetch(
+                  `https://graph.facebook.com/v22.0/${fbPageId}?fields=id,name,access_token&access_token=${encodeURIComponent(finalToken)}`
+                )
+              ).json()) as { id?: string; name?: string; access_token?: string };
+              fbPageName = pInfo.name || fbPageName;
+              fbPageAccessToken = pInfo.access_token || fbPageAccessToken;
+            }
+          }
+
+          if (!igUserId) {
+            const igScope = scopes.find(
+              (s) =>
+                (s.scope === "instagram_content_publish" || s.scope === "instagram_basic") &&
+                s.target_ids &&
+                s.target_ids.length > 0
+            );
+            if (igScope?.target_ids?.[0]) {
+              igUserId = igScope.target_ids[0];
+              const igInfo = (await (
+                await fetch(
+                  `https://graph.facebook.com/v22.0/${igUserId}?fields=id,username&access_token=${encodeURIComponent(finalToken)}`
+                )
+              ).json()) as { id?: string; username?: string };
+              igUsername = igInfo.username || igUsername;
+            }
+          }
+        }
+
         const accountName = [
-          igAccount?.username ? `IG @${igAccount.username}` : null,
-          preferredPage?.name ? `FB ${preferredPage.name}` : null,
+          igUsername ? `IG @${igUsername}` : igUserId ? `IG #${igUserId}` : null,
+          fbPageName ? `FB ${fbPageName}` : null,
         ]
           .filter(Boolean)
           .join(" • ") || "Meta Connected";
@@ -112,13 +173,11 @@ export async function GET(
           expiresAt,
           accountName,
           metadata: {
-            fb_page_id: preferredPage?.id ?? "",
-            fb_page_name: preferredPage?.name ?? "",
-            fb_page_token_enc: preferredPage?.access_token
-              ? encryptSecret(preferredPage.access_token)
-              : "",
-            ig_user_id: igAccount?.id ?? "",
-            ig_username: igAccount?.username ?? "",
+            fb_page_id: fbPageId,
+            fb_page_name: fbPageName,
+            fb_page_token_enc: fbPageAccessToken ? encryptSecret(fbPageAccessToken) : "",
+            ig_user_id: igUserId,
+            ig_username: igUsername,
           },
         });
         break;
