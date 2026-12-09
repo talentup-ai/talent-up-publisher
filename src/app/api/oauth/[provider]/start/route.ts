@@ -24,6 +24,7 @@ export async function GET(
   const reqUrl = new URL(request.url);
 
   let authUrl: string;
+  let tiktokCodeVerifier: string | null = null;
 
   switch (provider as OAuthProvider) {
     case "meta": {
@@ -109,12 +110,22 @@ export async function GET(
       const scope = includeDirect
         ? "user.info.basic,video.upload,video.publish"
         : "user.info.basic,video.upload";
+
+      // TikTok Login Kit v2 PKCE (code_verifier + S256 hex code_challenge)
+      tiktokCodeVerifier = crypto.randomBytes(32).toString("hex");
+      const codeChallenge = crypto
+        .createHash("sha256")
+        .update(tiktokCodeVerifier)
+        .digest("hex");
+
       const params = new URLSearchParams({
         client_key: clientKey,
         response_type: "code",
         scope,
         redirect_uri: redirectUri,
         state,
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
       });
       authUrl = `https://www.tiktok.com/v2/auth/authorize/?${params.toString()}`;
       break;
@@ -134,5 +145,14 @@ export async function GET(
     path: "/",
     maxAge: 600,
   });
+  if (tiktokCodeVerifier) {
+    res.cookies.set("oauth_verifier_tiktok", tiktokCodeVerifier, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 600,
+    });
+  }
   return res;
 }

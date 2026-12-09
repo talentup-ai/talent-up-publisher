@@ -205,16 +205,21 @@ export async function GET(
       }
 
       case "tiktok": {
+        const codeVerifier = cookieStore.get("oauth_verifier_tiktok")?.value;
+        const tokenParams = new URLSearchParams({
+          client_key: process.env.TIKTOK_CLIENT_KEY!,
+          client_secret: process.env.TIKTOK_CLIENT_SECRET!,
+          code,
+          grant_type: "authorization_code",
+          redirect_uri: redirectUri,
+        });
+        if (codeVerifier) {
+          tokenParams.set("code_verifier", codeVerifier);
+        }
         const tokenRes = await fetch("https://open.tiktokapis.com/v2/oauth/token/", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            client_key: process.env.TIKTOK_CLIENT_KEY!,
-            client_secret: process.env.TIKTOK_CLIENT_SECRET!,
-            code,
-            grant_type: "authorization_code",
-            redirect_uri: redirectUri,
-          }),
+          body: tokenParams,
         });
         const tokenData = (await tokenRes.json()) as {
           access_token?: string;
@@ -260,6 +265,9 @@ export async function GET(
 
     const res = NextResponse.redirect(`${appUrl}/settings?connected=${provider}`);
     res.cookies.delete(`oauth_state_${provider}`);
+    if (provider === "tiktok") {
+      res.cookies.delete("oauth_verifier_tiktok");
+    }
     return res;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Gagal menghubungkan OAuth.";
