@@ -94,6 +94,34 @@ export interface PostWithJobs extends PostRow {
   platform_jobs: PlatformJobRow[];
 }
 
+export interface AutomationRule {
+  id: string;
+  name: string;
+  platform: "instagram" | "facebook";
+  trigger_type: "comment" | "dm";
+  keywords: string[];
+  reply_comment_text: string;
+  dm_text: string;
+  is_active: boolean;
+  hit_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AutomationLog {
+  id: string;
+  rule_id: string | null;
+  event_id: string | null;
+  platform: string;
+  trigger_type: string;
+  sender_username: string | null;
+  incoming_text: string | null;
+  action_taken: string | null;
+  status: "sent" | "failed";
+  error_message: string | null;
+  created_at: string;
+}
+
 export interface PublishInput {
   post: PostRow;
   job: PlatformJobRow;

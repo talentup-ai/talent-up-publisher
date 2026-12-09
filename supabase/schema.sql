@@ -93,11 +93,44 @@ EXCEPTION WHEN others THEN
   NULL;
 END $$;
 
--- 7. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
+-- 7. Tabel Auto-Reply Komentar & DM (Instagram / Facebook)
+CREATE TABLE IF NOT EXISTS automation_rules (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  platform TEXT NOT NULL DEFAULT 'instagram' CHECK (platform IN ('instagram', 'facebook')),
+  trigger_type TEXT NOT NULL DEFAULT 'comment' CHECK (trigger_type IN ('comment', 'dm')),
+  keywords TEXT[] NOT NULL DEFAULT '{}',
+  reply_comment_text TEXT NOT NULL DEFAULT '',
+  dm_text TEXT NOT NULL DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  hit_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS automation_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  rule_id UUID REFERENCES automation_rules(id) ON DELETE SET NULL,
+  event_id TEXT UNIQUE,
+  platform TEXT NOT NULL,
+  trigger_type TEXT NOT NULL,
+  sender_username TEXT,
+  incoming_text TEXT,
+  action_taken TEXT,
+  status TEXT NOT NULL CHECK (status IN ('sent', 'failed')),
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_automation_logs_created_at ON automation_logs (created_at DESC);
+
+-- 8. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oauth_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE automation_rules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE automation_logs ENABLE ROW LEVEL SECURITY;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
