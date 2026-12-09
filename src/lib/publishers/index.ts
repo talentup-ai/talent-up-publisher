@@ -5,6 +5,7 @@ import { publishFacebookReel, publishInstagramReel } from "./meta";
 import { publishYouTubeShort } from "./youtube";
 import { publishLinkedInVideo } from "./linkedin";
 import { publishTikTokVideo } from "./tiktok";
+import { publishThreadsPost } from "./threads";
 import { publishPortfolioArticle, syncPortfolioSocialLinksIfPublished } from "./portfolio";
 
 const TERMINAL_SUCCESS_STATUSES = new Set(["published", "scheduled_native", "sent_to_draft"]);
@@ -12,7 +13,7 @@ const TERMINAL_SUCCESS_STATUSES = new Set(["published", "scheduled_native", "sen
 export async function cleanupR2IfPostComplete(postId: string): Promise<boolean> {
   const sb = getSupabaseAdmin();
   const { data: post } = await sb.from("posts").select("*").eq("id", postId).single();
-  if (!post || post.r2_deleted_at) return false;
+  if (!post || post.r2_deleted_at || !post.r2_key) return false;
 
   const { data: jobs } = await sb.from("platform_jobs").select("status").eq("post_id", postId);
   if (!jobs || jobs.length === 0) return false;
@@ -107,6 +108,9 @@ export async function executePlatformJob(
         break;
       case "tiktok":
         result = await publishTikTokVideo(input);
+        break;
+      case "threads":
+        result = await publishThreadsPost(input);
         break;
       case "portfolio_article":
         result = await publishPortfolioArticle(input);

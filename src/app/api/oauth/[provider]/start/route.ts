@@ -131,6 +131,24 @@ export async function GET(
       break;
     }
 
+    case "threads": {
+      const appId = process.env.THREADS_APP_ID;
+      if (!appId) {
+        return NextResponse.redirect(
+          `${appUrl}/settings?error=${encodeURIComponent("THREADS_APP_ID belum diisi di .env / Vercel")}`
+        );
+      }
+      const params = new URLSearchParams({
+        client_id: appId,
+        redirect_uri: redirectUri,
+        scope: "threads_basic,threads_content_publish",
+        response_type: "code",
+        state,
+      });
+      authUrl = `https://threads.net/oauth/authorize?${params.toString()}`;
+      break;
+    }
+
     default:
       return NextResponse.redirect(
         `${appUrl}/settings?error=${encodeURIComponent("Provider OAuth tidak dikenal.")}`

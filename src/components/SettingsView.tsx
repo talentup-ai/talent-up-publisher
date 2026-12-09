@@ -36,6 +36,7 @@ interface EnvConfigured {
   youtube: boolean;
   linkedin: boolean;
   tiktok: boolean;
+  threads?: boolean;
   r2: boolean;
   portfolio?: boolean;
   gemini?: boolean;
@@ -70,6 +71,12 @@ const PROVIDERS: Array<{
     title: "TikTok Content Posting API",
     subtitle: "Bisa pakai mode Draft Inbox (langsung jalan) atau Direct Post (setelah audit).",
     envHint: "TIKTOK_CLIENT_KEY & TIKTOK_CLIENT_SECRET",
+  },
+  {
+    id: "threads",
+    title: "Threads (Video & Auto-Split Utas Teks)",
+    subtitle: "Publish video & tulisan (otomatis terpecah jadi beberapa utas jika >500 karakter).",
+    envHint: "THREADS_APP_ID & THREADS_APP_SECRET",
   },
 ];
 
@@ -293,7 +300,7 @@ export function SettingsView() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {PROVIDERS.map((p) => {
           const conn = connections.find((c) => c.provider === p.id);
-          const envReady = envConfigured[p.id];
+          const envReady = Boolean(envConfigured[p.id]);
           return (
             <div
               key={p.id}

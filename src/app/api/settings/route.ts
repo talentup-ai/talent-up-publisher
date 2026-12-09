@@ -20,6 +20,7 @@ export async function GET() {
       youtube: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
       linkedin: Boolean(process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET),
       tiktok: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
+      threads: Boolean(process.env.THREADS_APP_ID && process.env.THREADS_APP_SECRET),
       r2: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
       portfolio: Boolean(process.env.PORTFOLIO_API_SECRET || process.env.UntukSosmedPintar),
       gemini: Boolean(process.env.GEMINI_API_KEY),

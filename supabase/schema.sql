@@ -20,7 +20,7 @@ INSERT INTO app_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 -- 2. Penyimpanan OAuth token terenkripsi (AES-256-GCM)
 CREATE TABLE IF NOT EXISTS oauth_tokens (
-  provider TEXT PRIMARY KEY CHECK (provider IN ('meta', 'youtube', 'linkedin', 'tiktok')),
+  provider TEXT PRIMARY KEY CHECK (provider IN ('meta', 'youtube', 'linkedin', 'tiktok', 'threads')),
   access_token_enc TEXT NOT NULL,
   refresh_token_enc TEXT,
   expires_at TIMESTAMPTZ,
@@ -32,9 +32,10 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
 -- 3. Daftar video yang di-upload (1 baris = 1 konten video)
 CREATE TABLE IF NOT EXISTS posts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_type TEXT NOT NULL DEFAULT 'video' CHECK (post_type IN ('video', 'text')),
   file_name TEXT NOT NULL,
-  r2_key TEXT NOT NULL,
-  video_url TEXT NOT NULL,
+  r2_key TEXT NOT NULL DEFAULT '',
+  video_url TEXT NOT NULL DEFAULT '',
   file_size_bytes BIGINT,
   duration_seconds NUMERIC,
   global_caption TEXT NOT NULL DEFAULT '',
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS posts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS post_type TEXT NOT NULL DEFAULT 'video';
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS article_draft JSONB;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS canonical_article_url TEXT;
 
@@ -76,13 +78,17 @@ INSERT INTO storage.buckets (id, name, public, file_size_limit)
 VALUES ('videos', 'videos', true, 52428800)
 ON CONFLICT (id) DO NOTHING;
 
--- 6. Migrasi constraint platform_jobs jika tabel sudah dibuat sebelumnya
+-- 6. Migrasi constraint platform_jobs & oauth_tokens jika tabel sudah dibuat sebelumnya
 DO $$
 BEGIN
   ALTER TABLE platform_jobs DROP CONSTRAINT IF EXISTS platform_jobs_platform_check;
   ALTER TABLE platform_jobs
     ADD CONSTRAINT platform_jobs_platform_check
-    CHECK (platform IN ('instagram', 'facebook', 'youtube', 'linkedin', 'tiktok', 'portfolio_article'));
+    CHECK (platform IN ('instagram', 'facebook', 'youtube', 'linkedin', 'tiktok', 'threads', 'portfolio_article'));
+  ALTER TABLE oauth_tokens DROP CONSTRAINT IF EXISTS oauth_tokens_provider_check;
+  ALTER TABLE oauth_tokens
+    ADD CONSTRAINT oauth_tokens_provider_check
+    CHECK (provider IN ('meta', 'youtube', 'linkedin', 'tiktok', 'threads'));
 EXCEPTION WHEN others THEN
   NULL;
 END $$;

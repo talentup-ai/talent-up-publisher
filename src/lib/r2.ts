@@ -11,7 +11,15 @@ async function ensureBucketExists() {
     const { error } = await sb.storage.createBucket(STORAGE_BUCKET, {
       public: true,
       fileSizeLimit: 52428800, // 50 MB (batas Supabase Free Tier)
-      allowedMimeTypes: ["video/mp4", "video/quicktime", "video/webm", "video/x-m4v"],
+      allowedMimeTypes: [
+        "video/mp4",
+        "video/quicktime",
+        "video/webm",
+        "video/x-m4v",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+      ],
     });
     if (error && !error.message.toLowerCase().includes("already exists")) {
       throw new Error(`Gagal membuat bucket Supabase Storage "${STORAGE_BUCKET}": ${error.message}`);

@@ -5,9 +5,10 @@ import type { ArticleDraft, Platform } from "@/lib/types";
 import { ALL_PLATFORMS } from "@/lib/types";
 
 interface BatchPostInput {
+  postType?: "video" | "text";
   fileName: string;
-  r2Key: string;
-  videoUrl: string;
+  r2Key?: string;
+  videoUrl?: string;
   fileSizeBytes?: number;
   durationSeconds?: number;
   globalCaption: string;
@@ -65,10 +66,16 @@ export async function POST(request: Request) {
     const createdPostIds: string[] = [];
 
     for (const item of items) {
+      const postType = item.postType === "text" ? "text" : "video";
       const validPlatforms = (item.platforms ?? []).filter((p) => ALL_PLATFORMS.includes(p));
-      if (!item.r2Key || !item.videoUrl || !item.scheduledAt || validPlatforms.length === 0) {
+      if (
+        !item.scheduledAt ||
+        validPlatforms.length === 0 ||
+        (postType === "video" && (!item.r2Key || !item.videoUrl)) ||
+        (postType === "text" && !item.globalCaption?.trim())
+      ) {
         return NextResponse.json(
-          { error: `Data tidak lengkap untuk video "${item.fileName || "tanpa nama"}".` },
+          { error: `Data tidak lengkap untuk "${item.fileName || "postingan"}".` },
           { status: 400 }
         );
       }
@@ -76,9 +83,14 @@ export async function POST(request: Request) {
       const { data: post, error: postErr } = await sb
         .from("posts")
         .insert({
-          file_name: item.fileName,
-          r2_key: item.r2Key,
-          video_url: item.videoUrl,
+          post_type: postType,
+          file_name:
+            item.fileName ||
+            (postType === "text"
+              ? item.globalCaption.trim().slice(0, 48) || "Text Post"
+              : "video.mp4"),
+          r2_key: item.r2Key ?? "",
+          video_url: item.videoUrl ?? "",
           file_size_bytes: item.fileSizeBytes ?? null,
           duration_seconds: item.durationSeconds ?? null,
           global_caption: item.globalCaption ?? "",

@@ -12,33 +12,60 @@ function linkedInHeaders(accessToken: string, extra?: Record<string, string>) {
   };
 }
 
-export async function publishLinkedInVideo(input: PublishInput): Promise<PublishResult> {
-  const token = await getDecryptedOAuthToken("linkedin");
-  if (!token) {
-    throw new Error("Akun LinkedIn belum terhubung. Hubungkan di halaman Settings.");
+async function uploadLinkedInImage(
+  accessToken: string,
+  authorUrn: string,
+  imageUrl: string
+): Promise<string> {
+  const imgRes = await fetch(imageUrl);
+  if (!imgRes.ok) {
+    throw new Error(`Gagal mengunduh gambar dari storage (${imgRes.status}).`);
+  }
+  const imgBuffer = Buffer.from(await imgRes.arrayBuffer());
+
+  const initRes = await fetch("https://api.linkedin.com/rest/images?action=initializeUpload", {
+    method: "POST",
+    headers: linkedInHeaders(accessToken, { "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      initializeUploadRequest: {
+        owner: authorUrn,
+      },
+    }),
+  });
+  const initData = (await initRes.json()) as {
+    value?: { uploadUrl: string; image: string };
+    message?: string;
+  };
+  if (!initRes.ok || !initData.value?.uploadUrl || !initData.value?.image) {
+    throw new Error(`LinkedIn image initializeUpload gagal: ${initData.message || initRes.statusText}`);
   }
 
-  const personUrn = String(token.metadata.li_person_urn || "");
-  const authorUrn =
-    input.settings.linkedin_target_type === "organization" && input.settings.linkedin_organization_urn
-      ? input.settings.linkedin_organization_urn.trim()
-      : personUrn;
-
-  if (!authorUrn) {
-    throw new Error("LinkedIn Author URN tidak ditemukan. Hubungkan ulang LinkedIn di Settings.");
+  const putRes = await fetch(initData.value.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: imgBuffer,
+  });
+  if (!putRes.ok) {
+    throw new Error(`LinkedIn image upload gagal (${putRes.status}).`);
   }
 
-  // 1. Unduh video dari R2
-  const videoRes = await fetch(input.post.video_url);
+  return initData.value.image;
+}
+
+async function uploadLinkedInVideo(
+  accessToken: string,
+  authorUrn: string,
+  videoUrl: string
+): Promise<string> {
+  const videoRes = await fetch(videoUrl);
   if (!videoRes.ok) {
-    throw new Error(`Gagal mengunduh video dari R2 (${videoRes.status}).`);
+    throw new Error(`Gagal mengunduh video dari storage (${videoRes.status}).`);
   }
   const videoBuffer = Buffer.from(await videoRes.arrayBuffer());
 
-  // 2. Initialize Video Upload
   const initRes = await fetch("https://api.linkedin.com/rest/videos?action=initializeUpload", {
     method: "POST",
-    headers: linkedInHeaders(token.accessToken, { "Content-Type": "application/json" }),
+    headers: linkedInHeaders(accessToken, { "Content-Type": "application/json" }),
     body: JSON.stringify({
       initializeUploadRequest: {
         owner: authorUrn,
@@ -65,7 +92,6 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
   const { video: videoUrn, uploadToken = "", uploadInstructions } = initData.value;
   const uploadedPartIds: string[] = [];
 
-  // 3. Upload tiap chunk sesuai instruksi LinkedIn
   for (const instruction of uploadInstructions) {
     const chunk = videoBuffer.subarray(instruction.firstByte, instruction.lastByte + 1);
     const partRes = await fetch(instruction.uploadUrl, {
@@ -80,10 +106,9 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
     uploadedPartIds.push(etag.replace(/"/g, ""));
   }
 
-  // 4. Finalize Upload
   const finalizeRes = await fetch("https://api.linkedin.com/rest/videos?action=finalizeUpload", {
     method: "POST",
-    headers: linkedInHeaders(token.accessToken, { "Content-Type": "application/json" }),
+    headers: linkedInHeaders(accessToken, { "Content-Type": "application/json" }),
     body: JSON.stringify({
       finalizeUploadRequest: {
         video: videoUrn,
@@ -98,28 +123,67 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
     throw new Error(`LinkedIn finalizeUpload gagal (${finalizeRes.status}): ${errText}`);
   }
 
-  // 5. Create Post dengan video tersebut
-  const postRes = await fetch("https://api.linkedin.com/rest/posts", {
-    method: "POST",
-    headers: linkedInHeaders(token.accessToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify({
-      author: authorUrn,
-      commentary: input.caption,
-      visibility: "PUBLIC",
-      distribution: {
-        feedDistribution: "MAIN_FEED",
-        targetEntities: [],
-        thirdPartyDistributionChannels: [],
-      },
-      content: {
+  return videoUrn;
+}
+
+export async function publishLinkedInVideo(input: PublishInput): Promise<PublishResult> {
+  const token = await getDecryptedOAuthToken("linkedin");
+  if (!token) {
+    throw new Error("Akun LinkedIn belum terhubung. Hubungkan di halaman Settings.");
+  }
+
+  const personUrn = String(token.metadata.li_person_urn || "");
+  const authorUrn =
+    input.settings.linkedin_target_type === "organization" && input.settings.linkedin_organization_urn
+      ? input.settings.linkedin_organization_urn.trim()
+      : personUrn;
+
+  if (!authorUrn) {
+    throw new Error("LinkedIn Author URN tidak ditemukan. Hubungkan ulang LinkedIn di Settings.");
+  }
+
+  const isTextPost = input.post.post_type === "text";
+  const hasMedia = Boolean(input.post.video_url?.trim());
+
+  const postBody: Record<string, unknown> = {
+    author: authorUrn,
+    commentary: input.caption,
+    visibility: "PUBLIC",
+    distribution: {
+      feedDistribution: "MAIN_FEED",
+      targetEntities: [],
+      thirdPartyDistributionChannels: [],
+    },
+    lifecycleState: "PUBLISHED",
+    isReshareDisabledByAuthor: false,
+  };
+
+  if (hasMedia) {
+    if (isTextPost) {
+      const imageUrn = await uploadLinkedInImage(token.accessToken, authorUrn, input.post.video_url);
+      postBody.content = {
+        media: {
+          title: (input.title || input.post.file_name).slice(0, 120),
+          id: imageUrn,
+        },
+      };
+    } else {
+      const videoUrn = await uploadLinkedInVideo(token.accessToken, authorUrn, input.post.video_url);
+      postBody.content = {
         media: {
           title: (input.title || input.post.file_name).slice(0, 120),
           id: videoUrn,
         },
-      },
-      lifecycleState: "PUBLISHED",
-      isReshareDisabledByAuthor: false,
-    }),
+      };
+    }
+  } else if (!input.caption.trim()) {
+    throw new Error("Tulisan LinkedIn tidak boleh kosong.");
+  }
+
+  const postRes = await fetch("https://api.linkedin.com/rest/posts", {
+    method: "POST",
+    headers: linkedInHeaders(token.accessToken, { "Content-Type": "application/json" }),
+    body: JSON.stringify(postBody),
   });
 
   if (!postRes.ok) {
@@ -127,7 +191,7 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
     throw new Error(`LinkedIn create post gagal (${postRes.status}): ${errText}`);
   }
 
-  const postUrn = postRes.headers.get("x-restli-id") || videoUrn;
+  const postUrn = postRes.headers.get("x-restli-id") || `urn:li:share:${Date.now()}`;
 
   return {
     status: "published",

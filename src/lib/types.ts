@@ -4,6 +4,7 @@ export type Platform =
   | "youtube"
   | "linkedin"
   | "tiktok"
+  | "threads"
   | "portfolio_article";
 
 export interface ArticleFaq {
@@ -20,7 +21,9 @@ export interface ArticleDraft {
   tags: string[];
 }
 
-export type OAuthProvider = "meta" | "youtube" | "linkedin" | "tiktok";
+export type OAuthProvider = "meta" | "youtube" | "linkedin" | "tiktok" | "threads";
+
+export type PostType = "video" | "text";
 
 export type JobStatus =
   | "queued"
@@ -56,6 +59,7 @@ export interface OAuthTokenRow {
 
 export interface PostRow {
   id: string;
+  post_type?: PostType;
   file_name: string;
   r2_key: string;
   video_url: string;
@@ -110,14 +114,18 @@ export const ALL_PLATFORMS: Platform[] = [
   "youtube",
   "linkedin",
   "tiktok",
+  "threads",
   "portfolio_article",
 ];
+
+export const TEXT_PLATFORMS: Platform[] = ["linkedin", "threads"];
 
 export const PLATFORM_LABELS: Record<Platform, string> = {
   instagram: "Instagram Reels",
   facebook: "Facebook Reels",
   youtube: "YouTube Shorts",
-  linkedin: "LinkedIn Video",
+  linkedin: "LinkedIn",
   tiktok: "TikTok",
+  threads: "Threads",
   portfolio_article: "Artikel Portfolio",
 };

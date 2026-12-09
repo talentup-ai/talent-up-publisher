@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CalendarClock, Layers, LogOut, Settings, UploadCloud } from "lucide-react";
+import { CalendarClock, Layers, LogOut, PenSquare, Settings, UploadCloud } from "lucide-react";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Batch Upload", icon: UploadCloud },
+  { href: "/", label: "Batch Video", icon: UploadCloud },
+  { href: "/text", label: "Text Post", icon: PenSquare },
   { href: "/queue", label: "Queue & History", icon: CalendarClock },
   { href: "/settings", label: "Settings & API", icon: Settings },
 ];

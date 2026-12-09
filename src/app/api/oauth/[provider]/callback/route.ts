@@ -321,6 +321,75 @@ export async function GET(
         break;
       }
 
+      case "threads": {
+        const appId = process.env.THREADS_APP_ID!;
+        const appSecret = process.env.THREADS_APP_SECRET!;
+
+        // 1. Tukar code -> short-lived Threads token
+        const shortRes = await fetch("https://graph.threads.net/oauth/access_token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: appId,
+            client_secret: appSecret,
+            grant_type: "authorization_code",
+            redirect_uri: redirectUri,
+            code,
+          }),
+        });
+        const shortData = (await shortRes.json()) as {
+          access_token?: string;
+          user_id?: string | number;
+          error_message?: string;
+        };
+        if (!shortRes.ok || !shortData.access_token) {
+          throw new Error(shortData.error_message || "Gagal tukar code Threads.");
+        }
+
+        // 2. Tukar ke long-lived token (~60 hari)
+        const llRes = await fetch(
+          `https://graph.threads.net/access_token?${new URLSearchParams({
+            grant_type: "th_exchange_token",
+            client_secret: appSecret,
+            access_token: shortData.access_token,
+          })}`
+        );
+        const llData = (await llRes.json().catch(() => ({}))) as {
+          access_token?: string;
+          expires_in?: number;
+        };
+        const finalToken = llData.access_token || shortData.access_token;
+        const expiresAt = new Date(
+          Date.now() + (llData.expires_in ?? 60 * 60 * 24 * 60) * 1000
+        ).toISOString();
+
+        // 3. Ambil profil Threads (id & username)
+        const meRes = await fetch(
+          `https://graph.threads.net/v1.0/me?fields=id,username,name&access_token=${encodeURIComponent(
+            finalToken
+          )}`
+        );
+        const meData = (await meRes.json().catch(() => ({}))) as {
+          id?: string;
+          username?: string;
+          name?: string;
+        };
+        const threadsUserId = String(meData.id || shortData.user_id || "");
+        const threadsUsername = meData.username || "";
+
+        await saveOAuthToken({
+          provider: "threads",
+          accessToken: finalToken,
+          expiresAt,
+          accountName: threadsUsername ? `@${threadsUsername}` : meData.name || "Threads Account",
+          metadata: {
+            threads_user_id: threadsUserId,
+            threads_username: threadsUsername,
+          },
+        });
+        break;
+      }
+
       default:
         throw new Error(`Provider tidak dikenal: ${provider}`);
     }
