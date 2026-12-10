@@ -20,6 +20,7 @@ import {
 import type { ArticleDraft, Platform } from "@/lib/types";
 import { ALL_PLATFORMS, PLATFORM_LABELS } from "@/lib/types";
 import { CalendarView } from "@/components/CalendarView";
+import { applyFormatToTextarea, TextFormatToolbar } from "@/components/TextFormatToolbar";
 
 interface VideoDraft {
   localId: string;
@@ -72,6 +73,7 @@ function formatSize(bytes: number): string {
 
 export function BatchUploader() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const captionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const [drafts, setDrafts] = useState<VideoDraft[]>([]);
   const [defaultIgCollab, setDefaultIgCollab] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -589,9 +591,40 @@ export function BatchUploader() {
                   <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Copywriting / Caption Utama
                   </label>
+                  <TextFormatToolbar
+                    textareaRef={() => captionRefs.current[draft.localId] ?? null}
+                    value={draft.globalCaption}
+                    onChange={(nextVal) =>
+                      updateDraft(draft.localId, (d) => ({ ...d, globalCaption: nextVal }))
+                    }
+                  />
                   <textarea
+                    ref={(el) => {
+                      captionRefs.current[draft.localId] = el;
+                    }}
                     rows={4}
                     value={draft.globalCaption}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+                        e.preventDefault();
+                        applyFormatToTextarea(
+                          captionRefs.current[draft.localId] ?? null,
+                          draft.globalCaption,
+                          (nextVal) =>
+                            updateDraft(draft.localId, (d) => ({ ...d, globalCaption: nextVal })),
+                          "bold"
+                        );
+                      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+                        e.preventDefault();
+                        applyFormatToTextarea(
+                          captionRefs.current[draft.localId] ?? null,
+                          draft.globalCaption,
+                          (nextVal) =>
+                            updateDraft(draft.localId, (d) => ({ ...d, globalCaption: nextVal })),
+                          "italic"
+                        );
+                      }
+                    }}
                     onChange={(e) =>
                       updateDraft(draft.localId, (d) => ({
                         ...d,

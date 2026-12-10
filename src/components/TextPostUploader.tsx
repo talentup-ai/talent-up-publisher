@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertCircle,
   Calendar,
@@ -21,6 +21,7 @@ import { splitIntoThreadChunks } from "@/lib/threads-utils";
 import type { Platform } from "@/lib/types";
 import { PLATFORM_LABELS, TEXT_PLATFORMS } from "@/lib/types";
 import { CalendarView } from "@/components/CalendarView";
+import { applyFormatToTextarea, TextFormatToolbar } from "@/components/TextFormatToolbar";
 
 interface TextDraft {
   localId: string;
@@ -62,6 +63,7 @@ function createEmptyDraft(offsetDays = 0): TextDraft {
 }
 
 export function TextPostUploader() {
+  const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const [drafts, setDrafts] = useState<TextDraft[]>(() => [createEmptyDraft(0)]);
   const [submitting, setSubmitting] = useState(false);
   const [calendarRefresh, setCalendarRefresh] = useState(0);
@@ -381,14 +383,43 @@ export function TextPostUploader() {
                 <div>
                   <div className="mb-1 flex items-center justify-between">
                     <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Tulisan Utama (LinkedIn & Threads)
+                      Tulisan Utama (LinkedIn &amp; Threads)
                     </label>
                     <span className="text-xs text-slate-400">{draft.text.length} / 3.000</span>
                   </div>
+                  <TextFormatToolbar
+                    textareaRef={() => textareaRefs.current[draft.localId] ?? null}
+                    value={draft.text}
+                    onChange={(nextVal) =>
+                      updateDraft(draft.localId, (d) => ({ ...d, text: nextVal }))
+                    }
+                  />
                   <textarea
+                    ref={(el) => {
+                      textareaRefs.current[draft.localId] = el;
+                    }}
                     rows={7}
                     maxLength={3000}
                     value={draft.text}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+                        e.preventDefault();
+                        applyFormatToTextarea(
+                          textareaRefs.current[draft.localId] ?? null,
+                          draft.text,
+                          (nextVal) => updateDraft(draft.localId, (d) => ({ ...d, text: nextVal })),
+                          "bold"
+                        );
+                      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+                        e.preventDefault();
+                        applyFormatToTextarea(
+                          textareaRefs.current[draft.localId] ?? null,
+                          draft.text,
+                          (nextVal) => updateDraft(draft.localId, (d) => ({ ...d, text: nextVal })),
+                          "italic"
+                        );
+                      }
+                    }}
                     onChange={(e) =>
                       updateDraft(draft.localId, (d) => ({ ...d, text: e.target.value }))
                     }
