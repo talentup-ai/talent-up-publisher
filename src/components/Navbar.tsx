@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Bot,
   CalendarClock,
-  CalendarDays,
   Layers,
   LogOut,
   PenSquare,
@@ -16,7 +15,6 @@ import {
 const NAV_ITEMS = [
   { href: "/", label: "Batch Video", icon: UploadCloud },
   { href: "/text", label: "Text Post", icon: PenSquare },
-  { href: "/calendar", label: "Kalender", icon: CalendarDays },
   { href: "/automation", label: "Auto-Reply", icon: Bot },
   { href: "/queue", label: "Queue & History", icon: CalendarClock },
   { href: "/settings", label: "Settings & API", icon: Settings },

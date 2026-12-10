@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Calendar,
@@ -21,6 +20,7 @@ import {
 import { splitIntoThreadChunks } from "@/lib/threads-utils";
 import type { Platform } from "@/lib/types";
 import { PLATFORM_LABELS, TEXT_PLATFORMS } from "@/lib/types";
+import { CalendarView } from "@/components/CalendarView";
 
 interface TextDraft {
   localId: string;
@@ -62,9 +62,9 @@ function createEmptyDraft(offsetDays = 0): TextDraft {
 }
 
 export function TextPostUploader() {
-  const router = useRouter();
   const [drafts, setDrafts] = useState<TextDraft[]>(() => [createEmptyDraft(0)]);
   const [submitting, setSubmitting] = useState(false);
+  const [calendarRefresh, setCalendarRefresh] = useState(0);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   function updateDraft(localId: string, updater: (d: TextDraft) => TextDraft) {
@@ -224,11 +224,11 @@ export function TextPostUploader() {
       if (!res.ok) throw new Error(data.error || "Gagal menjadwalkan tulisan.");
 
       setDrafts([createEmptyDraft(0)]);
+      setCalendarRefresh((n) => n + 1);
       setBanner({
         type: "success",
-        text: `${data.count ?? readyDrafts.length} tulisan berhasil dijadwalkan! Mengalihkan ke Queue...`,
+        text: `${data.count ?? readyDrafts.length} tulisan berhasil dijadwalkan! Lihat & geser jadwalnya di Kalender Text di bawah.`,
       });
-      setTimeout(() => router.push("/queue"), 900);
     } catch (err) {
       setBanner({
         type: "error",
@@ -512,6 +512,11 @@ export function TextPostUploader() {
             </div>
           );
         })}
+      </div>
+
+      {/* Kalender Text & Threads Inline (Drag & Drop) */}
+      <div className="border-t border-slate-200 pt-6">
+        <CalendarView mode="text" refreshKey={calendarRefresh} />
       </div>
     </div>
   );

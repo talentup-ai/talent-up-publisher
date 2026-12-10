@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   Calendar,
   CheckCircle2,
@@ -20,6 +19,7 @@ import {
 } from "lucide-react";
 import type { ArticleDraft, Platform } from "@/lib/types";
 import { ALL_PLATFORMS, PLATFORM_LABELS } from "@/lib/types";
+import { CalendarView } from "@/components/CalendarView";
 
 interface VideoDraft {
   localId: string;
@@ -71,12 +71,12 @@ function formatSize(bytes: number): string {
 }
 
 export function BatchUploader() {
-  const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [drafts, setDrafts] = useState<VideoDraft[]>([]);
   const [defaultIgCollab, setDefaultIgCollab] = useState("");
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [calendarRefresh, setCalendarRefresh] = useState(0);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -304,14 +304,14 @@ export function BatchUploader() {
         throw new Error(data.error || "Gagal menyimpan jadwal.");
       }
 
-      // Bersihkan draft yang sudah berhasil masuk antrean
+      // Bersihkan draft yang sudah berhasil masuk antrean & refresh kalender di bawah
       const readyIds = new Set(readyDrafts.map((r) => r.localId));
       setDrafts((prev) => prev.filter((d) => !readyIds.has(d.localId)));
+      setCalendarRefresh((n) => n + 1);
       setBanner({
         type: "success",
-        text: `${data.count ?? readyDrafts.length} video berhasil dijadwalkan! Mengalihkan ke Queue...`,
+        text: `${data.count ?? readyDrafts.length} video berhasil dijadwalkan! Lihat & geser jadwalnya di Kalender Video di bawah.`,
       });
-      setTimeout(() => router.push("/queue"), 900);
     } catch (err) {
       setBanner({
         type: "error",
@@ -775,6 +775,11 @@ export function BatchUploader() {
           ))}
         </div>
       )}
+
+      {/* Kalender Video Inline (Drag & Drop) */}
+      <div className="border-t border-slate-200 pt-6">
+        <CalendarView mode="video" refreshKey={calendarRefresh} />
+      </div>
     </div>
   );
 }

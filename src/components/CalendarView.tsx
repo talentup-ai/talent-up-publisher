@@ -63,7 +63,12 @@ function buildMonthGrid(year: number, monthIndex: number): Date[] {
   return cells;
 }
 
-export function CalendarView() {
+interface CalendarViewProps {
+  mode?: "all" | "video" | "text";
+  refreshKey?: number;
+}
+
+export function CalendarView({ mode = "all", refreshKey = 0 }: CalendarViewProps) {
   const today = useMemo(() => new Date(), []);
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
@@ -103,7 +108,7 @@ export function CalendarView() {
 
   useEffect(() => {
     void loadCalendar();
-  }, [loadCalendar]);
+  }, [loadCalendar, refreshKey]);
 
   const showToast = (type: "success" | "error", text: string) => {
     setToast({ type, text });
@@ -202,28 +207,47 @@ export function CalendarView() {
     year: "numeric",
   }).format(new Date(viewYear, viewMonth, 1));
 
+  // Filter post & external items sesuai mode halaman (video vs text)
+  const filteredPosts = useMemo(() => {
+    if (mode === "video") return posts.filter((p) => (p.post_type ?? "video") === "video");
+    if (mode === "text") return posts.filter((p) => p.post_type === "text");
+    return posts;
+  }, [posts, mode]);
+
+  const filteredExternal = useMemo(() => {
+    if (mode === "video") {
+      return externalItems.filter(
+        (e) => e.source === "facebook_scheduled" || e.source === "instagram_published"
+      );
+    }
+    if (mode === "text") {
+      return externalItems.filter((e) => e.source === "threads_published");
+    }
+    return externalItems;
+  }, [externalItems, mode]);
+
   // Kelompokkan post & external items berdasarkan YYYY-MM-DD lokal
   const postsByDay = useMemo(() => {
     const map = new Map<string, PostWithJobs[]>();
-    for (const p of posts) {
+    for (const p of filteredPosts) {
       const k = toDateKey(new Date(p.scheduled_at));
       const arr = map.get(k) ?? [];
       arr.push(p);
       map.set(k, arr);
     }
     return map;
-  }, [posts]);
+  }, [filteredPosts]);
 
   const externalByDay = useMemo(() => {
     const map = new Map<string, ExternalCalendarItem[]>();
-    for (const item of externalItems) {
+    for (const item of filteredExternal) {
       const k = toDateKey(new Date(item.scheduledAt));
       const arr = map.get(k) ?? [];
       arr.push(item);
       map.set(k, arr);
     }
     return map;
-  }, [externalItems]);
+  }, [filteredExternal]);
 
   function prevMonth() {
     if (viewMonth === 0) {
@@ -248,13 +272,17 @@ export function CalendarView() {
       {/* Header & Controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
-            <CalendarDays className="h-6 w-6 text-indigo-600" />
-            Kalender Jadwal Konten
-          </h1>
-          <p className="text-sm text-slate-500">
-            Tahan klik &amp; geser (drag &amp; drop) kartu ungu ke tanggal lain untuk pindah hari,
-            atau klik kartu untuk ubah jam tayangnya.
+          <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-slate-900">
+            <CalendarDays className="h-5 w-5 text-indigo-600" />
+            {mode === "video"
+              ? "Kalender Jadwal Video"
+              : mode === "text"
+              ? "Kalender Jadwal Text (LinkedIn & Threads)"
+              : "Kalender Jadwal Konten"}
+          </h2>
+          <p className="text-xs text-slate-500">
+            Tahan klik &amp; geser kartu ungu ke tanggal lain untuk pindah hari, atau klik kartu
+            untuk ubah jam tayangnya.
           </p>
         </div>
 
