@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Loader2,
   Play,
@@ -36,6 +38,7 @@ export function QueueView() {
   const [loading, setLoading] = useState(true);
   const [runningCron, setRunningCron] = useState(false);
   const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
+  const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadPosts = useCallback(async () => {
@@ -171,9 +174,39 @@ export function QueueView() {
                       </span>
                     )}
                   </div>
-                  <p className="line-clamp-2 text-sm text-slate-600">
-                    {post.global_caption || "(tanpa caption utama)"}
-                  </p>
+                  <div className="mt-2 rounded-xl bg-slate-50/80 p-3">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                        Copywriting / Caption
+                      </span>
+                      {post.global_caption && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(post.global_caption);
+                            setCopiedPostId(post.id);
+                            setTimeout(() => setCopiedPostId(null), 1500);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-200/70 hover:text-slate-800"
+                        >
+                          {copiedPostId === post.id ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-600" />
+                              Tersalin
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              Copy
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                      {post.global_caption || "(tanpa caption utama)"}
+                    </p>
+                  </div>
                 </div>
 
                 <button

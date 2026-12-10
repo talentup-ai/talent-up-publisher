@@ -539,9 +539,9 @@ export function CalendarView({ mode = "all", refreshKey = 0 }: CalendarViewProps
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-              <div>
+              <div className="min-w-0 flex-1">
                 <h2 className="font-bold text-slate-900">{selectedPost.file_name}</h2>
-                <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">
+                <p className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-700">
                   {selectedPost.global_caption || "(tanpa caption)"}
                 </p>
               </div>
