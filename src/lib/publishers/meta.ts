@@ -1,5 +1,5 @@
 import { decryptSecret } from "@/lib/crypto";
-import { getDecryptedOAuthToken } from "@/lib/supabase";
+import { getDecryptedOAuthToken, getSupabaseAdmin } from "@/lib/supabase";
 import type { PublishInput, PublishResult } from "@/lib/types";
 
 const GRAPH_VERSION = "v22.0";
@@ -50,22 +50,47 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
     createParams.set("collaborators", JSON.stringify([collabHandle]));
   }
 
-  // 1. Buat media container
-  const createRes = await fetch(`${GRAPH_BASE}/${igUserId}/media`, {
-    method: "POST",
-    body: createParams,
-  });
-  const createData = (await createRes.json()) as { id?: string; error?: { message?: string } };
-  if (!createRes.ok || !createData.id) {
-    throw new Error(`Instagram create container gagal: ${createData.error?.message || createRes.statusText}`);
+  let creationId = input.job.external_id?.trim() || "";
+
+  // Jika sudah ada creation_id tersimpan dari percobaan sebelumnya, cek dulu apakah masih valid
+  if (creationId) {
+    try {
+      const checkRes = await fetch(
+        `${GRAPH_BASE}/${creationId}?fields=status_code&access_token=${encodeURIComponent(
+          userAccessToken
+        )}`
+      );
+      const checkData = (await checkRes.json()) as { status_code?: string };
+      if (!checkRes.ok || checkData.status_code === "EXPIRED" || checkData.status_code === "ERROR") {
+        creationId = "";
+      }
+    } catch {
+      creationId = "";
+    }
   }
 
-  const creationId = createData.id;
+  // 1. Buat media container baru hanya jika belum ada creation_id yang masih aktif
+  if (!creationId) {
+    const createRes = await fetch(`${GRAPH_BASE}/${igUserId}/media`, {
+      method: "POST",
+      body: createParams,
+    });
+    const createData = (await createRes.json()) as { id?: string; error?: { message?: string } };
+    if (!createRes.ok || !createData.id) {
+      throw new Error(
+        `Instagram create container gagal: ${createData.error?.message || createRes.statusText}`
+      );
+    }
+    creationId = createData.id;
 
-  // 2. Polling cepat sampai video selesai diproses Meta (maks ~40s agar aman di batas 60s Vercel)
+    // Simpan creation_id ke DB agar jika timeout, Retry/Cron berikutnya tinggal lanjutkan tanpa upload ulang
+    const sb = getSupabaseAdmin();
+    await sb.from("platform_jobs").update({ external_id: creationId }).eq("id", input.job.id);
+  }
+
+  // 2. Polling cepat sampai video selesai diproses Meta (maks ~35s agar aman di batas 60s Vercel)
   let ready = false;
-  for (let i = 0; i < 16; i++) {
-    await sleep(2500);
+  for (let i = 0; i < 14; i++) {
     const statusRes = await fetch(
       `${GRAPH_BASE}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(userAccessToken)}`
     );
@@ -79,12 +104,17 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
       break;
     }
     if (statusData.status_code === "ERROR" || statusData.status_code === "EXPIRED") {
+      const sb = getSupabaseAdmin();
+      await sb.from("platform_jobs").update({ external_id: null }).eq("id", input.job.id);
       throw new Error(`Instagram transcoding gagal: ${statusData.status || statusData.status_code}`);
     }
+    await sleep(2500);
   }
 
   if (!ready) {
-    throw new Error("Instagram masih memproses video (timeout). Coba klik Retry beberapa saat lagi.");
+    throw new Error(
+      "Instagram masih memproses video di server Meta. Klik Retry dalam 30 detik untuk langsung publish (tanpa upload ulang)."
+    );
   }
 
   // 3. Publish media container

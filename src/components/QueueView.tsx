@@ -273,6 +273,7 @@ export function QueueView() {
 
                         {(job.status === "failed" ||
                           job.status === "queued" ||
+                          job.status === "processing" ||
                           (job.platform === "portfolio_article" && job.status === "published")) && (
                           <button
                             type="button"
@@ -290,7 +291,7 @@ export function QueueView() {
                             ) : (
                               <RotateCcw className="h-3 w-3" />
                             )}
-                            {job.status === "failed"
+                            {job.status === "failed" || job.status === "processing"
                               ? "Retry"
                               : job.platform === "portfolio_article" && job.status === "published"
                               ? "Sync Links"
