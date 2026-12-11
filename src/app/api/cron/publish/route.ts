@@ -40,7 +40,12 @@ export async function POST(request: Request) {
     });
 
     const results = [];
+    const startedAt = Date.now();
     for (const job of sortedJobs) {
+      // Time-budget guard (25s): cegah 504 timeout Vercel Hobby 60s saat banyak video/platform due bersamaan
+      if (results.length > 0 && Date.now() - startedAt > 25_000) {
+        break;
+      }
       const outcome = await executePlatformJob(job.id);
       results.push({ ...outcome, platform: job.platform });
     }
