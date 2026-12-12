@@ -283,6 +283,8 @@ export function QueueView() {
                             title={
                               job.platform === "portfolio_article" && job.status === "published"
                                 ? "Kirim ulang slug yang sama untuk melengkapi social_links"
+                                : job.status === "queued"
+                                ? "Langsung upload & publish sekarang tanpa menunggu jadwal"
                                 : undefined
                             }
                           >
@@ -295,7 +297,7 @@ export function QueueView() {
                               ? "Retry"
                               : job.platform === "portfolio_article" && job.status === "published"
                               ? "Sync Links"
-                              : "Jalankan"}
+                              : "Post Now"}
                           </button>
                         )}
                       </div>
