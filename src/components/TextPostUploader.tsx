@@ -201,7 +201,10 @@ export function TextPostUploader() {
       const payload = {
         items: readyDrafts.map((d) => ({
           postType: "text" as const,
-          fileName: d.text.trim().split("\n")[0].slice(0, 60) || "Text Post",
+          fileName:
+            Array.from(d.text.trim().split("\n")[0] || "")
+              .slice(0, 48)
+              .join("") || "Text Post",
           r2Key: d.r2Key ?? "",
           videoUrl: d.imageUrl ?? "",
           globalCaption: d.text.trim(),

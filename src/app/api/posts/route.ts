@@ -4,6 +4,21 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import type { ArticleDraft, Platform } from "@/lib/types";
 import { ALL_PLATFORMS } from "@/lib/types";
 
+/** Hapus lone surrogate UTF-16 agar tidak pernah menyebabkan "Empty or invalid json" di Supabase */
+function safeUnicode(input: string | undefined | null): string {
+  if (!input) return "";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const s = input as any;
+  if (typeof s.toWellFormed === "function") {
+    return s.toWellFormed();
+  }
+  return input.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+}
+
+function safeSlice(input: string, maxChars: number): string {
+  return Array.from(safeUnicode(input)).slice(0, maxChars).join("");
+}
+
 interface BatchPostInput {
   postType?: "video" | "text";
   fileName: string;
@@ -80,20 +95,23 @@ export async function POST(request: Request) {
         );
       }
 
+      const cleanCaption = safeUnicode(item.globalCaption ?? "");
+      const cleanFileName = safeUnicode(item.fileName);
+
       const { data: post, error: postErr } = await sb
         .from("posts")
         .insert({
           post_type: postType,
           file_name:
-            item.fileName ||
+            cleanFileName ||
             (postType === "text"
-              ? item.globalCaption.trim().slice(0, 48) || "Text Post"
+              ? safeSlice(cleanCaption.trim(), 48) || "Text Post"
               : "video.mp4"),
           r2_key: item.r2Key ?? "",
           video_url: item.videoUrl ?? "",
           file_size_bytes: item.fileSizeBytes ?? null,
           duration_seconds: item.durationSeconds ?? null,
-          global_caption: item.globalCaption ?? "",
+          global_caption: cleanCaption,
           scheduled_at: new Date(item.scheduledAt).toISOString(),
           article_draft: item.articleDraft ?? null,
         })
@@ -113,8 +131,8 @@ export async function POST(request: Request) {
           post_id: post.id,
           platform,
           status: "queued",
-          custom_title: ov?.customTitle?.trim() || null,
-          custom_caption: ov?.customCaption?.trim() || null,
+          custom_title: safeUnicode(ov?.customTitle).trim() || null,
+          custom_caption: safeUnicode(ov?.customCaption).trim() || null,
           ig_collab_username:
             platform === "instagram" ? ov?.igCollabUsername?.trim() || null : null,
           scheduled_at: new Date(item.scheduledAt).toISOString(),
