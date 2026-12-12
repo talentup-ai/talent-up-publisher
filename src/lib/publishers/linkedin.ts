@@ -3,6 +3,14 @@ import type { PublishInput, PublishResult } from "@/lib/types";
 
 const LINKEDIN_VERSION = "202602";
 
+/**
+ * LinkedIn REST /posts API (Little Text Format) akan memotong teks secara diam-diam
+ * jika menemukan karakter reserved seperti ( ) [ ] { } < > | * _ ~ yang tidak di-escape.
+ */
+function escapeLinkedInCommentary(text: string): string {
+  return text.replace(/([\\|{}@[\]()<>*_~])/g, "\\$1");
+}
+
 function linkedInHeaders(accessToken: string, extra?: Record<string, string>) {
   return {
     Authorization: `Bearer ${accessToken}`,
@@ -147,7 +155,7 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
 
   const postBody: Record<string, unknown> = {
     author: authorUrn,
-    commentary: input.caption,
+    commentary: escapeLinkedInCommentary(input.caption),
     visibility: "PUBLIC",
     distribution: {
       feedDistribution: "MAIN_FEED",
