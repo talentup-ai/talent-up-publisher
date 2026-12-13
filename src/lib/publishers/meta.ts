@@ -27,6 +27,281 @@ async function getMetaCredentials() {
   };
 }
 
+function getImageUrls(input: PublishInput): string[] {
+  const items = input.post.media_items ?? [];
+  if (items.length > 0) {
+    return items.map((m) => m.url).filter(Boolean);
+  }
+  return input.post.video_url?.trim() ? [input.post.video_url.trim()] : [];
+}
+
+async function waitForIgContainer(
+  creationId: string,
+  userAccessToken: string,
+  maxAttempts: number,
+  delayMs: number
+): Promise<{ ready: boolean; errorStatus?: string }> {
+  for (let i = 0; i < maxAttempts; i++) {
+    const statusRes = await fetch(
+      `${GRAPH_BASE}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(
+        userAccessToken
+      )}`
+    );
+    const statusData = (await statusRes.json()) as {
+      status_code?: string;
+      status?: string;
+    };
+    if (statusData.status_code === "FINISHED") {
+      return { ready: true };
+    }
+    if (statusData.status_code === "ERROR" || statusData.status_code === "EXPIRED") {
+      return { ready: false, errorStatus: statusData.status || statusData.status_code };
+    }
+    await sleep(delayMs);
+  }
+  return { ready: false };
+}
+
+async function fetchIgPermalink(mediaId: string, userAccessToken: string): Promise<string | undefined> {
+  try {
+    const permRes = await fetch(
+      `${GRAPH_BASE}/${mediaId}?fields=permalink&access_token=${encodeURIComponent(userAccessToken)}`
+    );
+    const permData = (await permRes.json()) as { permalink?: string };
+    return permData.permalink;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function publishInstagramImageOrCarousel(input: PublishInput): Promise<PublishResult> {
+  const { userAccessToken, igUserId } = await getMetaCredentials();
+  if (!igUserId) {
+    throw new Error(
+      "Instagram Business Account ID tidak ditemukan. Pastikan akun IG Talent Up bertipe Business/Creator dan terhubung ke Facebook Page."
+    );
+  }
+
+  const imageUrls = getImageUrls(input).slice(0, 10);
+  if (imageUrls.length === 0) {
+    throw new Error("Minimal 1 gambar diperlukan untuk Instagram Feed/Carousel.");
+  }
+
+  const collabRaw = (input.job.ig_collab_username ?? input.settings.default_ig_collab ?? "").trim();
+  const collabHandle = collabRaw.replace(/^@/, "");
+
+  let creationId = input.job.external_id?.trim() || "";
+  if (creationId) {
+    try {
+      const checkRes = await fetch(
+        `${GRAPH_BASE}/${creationId}?fields=status_code&access_token=${encodeURIComponent(
+          userAccessToken
+        )}`
+      );
+      const checkData = (await checkRes.json()) as { status_code?: string };
+      if (!checkRes.ok || checkData.status_code === "EXPIRED" || checkData.status_code === "ERROR") {
+        creationId = "";
+      }
+    } catch {
+      creationId = "";
+    }
+  }
+
+  if (!creationId) {
+    if (imageUrls.length === 1) {
+      const params = new URLSearchParams({
+        image_url: imageUrls[0],
+        caption: input.caption,
+        access_token: userAccessToken,
+      });
+      if (collabHandle) {
+        params.set("collaborators", JSON.stringify([collabHandle]));
+      }
+      const res = await fetch(`${GRAPH_BASE}/${igUserId}/media`, {
+        method: "POST",
+        body: params,
+      });
+      const data = (await res.json()) as { id?: string; error?: { message?: string } };
+      if (!res.ok || !data.id) {
+        throw new Error(`Instagram create image container gagal: ${data.error?.message || res.statusText}`);
+      }
+      creationId = data.id;
+    } else {
+      const childIds: string[] = [];
+      for (const url of imageUrls) {
+        const childRes = await fetch(`${GRAPH_BASE}/${igUserId}/media`, {
+          method: "POST",
+          body: new URLSearchParams({
+            image_url: url,
+            is_carousel_item: "true",
+            access_token: userAccessToken,
+          }),
+        });
+        const childData = (await childRes.json()) as { id?: string; error?: { message?: string } };
+        if (!childRes.ok || !childData.id) {
+          throw new Error(
+            `Instagram create carousel item gagal: ${childData.error?.message || childRes.statusText}`
+          );
+        }
+        const childWait = await waitForIgContainer(childData.id, userAccessToken, 6, 1000);
+        if (childWait.errorStatus) {
+          throw new Error(`Instagram carousel slide gagal diproses: ${childWait.errorStatus}`);
+        }
+        childIds.push(childData.id);
+      }
+
+      const parentParams = new URLSearchParams({
+        media_type: "CAROUSEL",
+        children: childIds.join(","),
+        caption: input.caption,
+        access_token: userAccessToken,
+      });
+      if (collabHandle) {
+        parentParams.set("collaborators", JSON.stringify([collabHandle]));
+      }
+      const parentRes = await fetch(`${GRAPH_BASE}/${igUserId}/media`, {
+        method: "POST",
+        body: parentParams,
+      });
+      const parentData = (await parentRes.json()) as { id?: string; error?: { message?: string } };
+      if (!parentRes.ok || !parentData.id) {
+        throw new Error(
+          `Instagram create carousel container gagal: ${parentData.error?.message || parentRes.statusText}`
+        );
+      }
+      creationId = parentData.id;
+    }
+
+    const sb = getSupabaseAdmin();
+    await sb.from("platform_jobs").update({ external_id: creationId }).eq("id", input.job.id);
+  }
+
+  const wait = await waitForIgContainer(creationId, userAccessToken, 10, 1500);
+  if (wait.errorStatus) {
+    const sb = getSupabaseAdmin();
+    await sb.from("platform_jobs").update({ external_id: null }).eq("id", input.job.id);
+    throw new Error(`Instagram pemrosesan gambar gagal: ${wait.errorStatus}`);
+  }
+  if (!wait.ready) {
+    throw new Error("Instagram masih memproses gambar. Klik Retry dalam beberapa detik.");
+  }
+
+  const publishRes = await fetch(`${GRAPH_BASE}/${igUserId}/media_publish`, {
+    method: "POST",
+    body: new URLSearchParams({
+      creation_id: creationId,
+      access_token: userAccessToken,
+    }),
+  });
+  const publishData = (await publishRes.json()) as { id?: string; error?: { message?: string } };
+  if (!publishRes.ok || !publishData.id) {
+    throw new Error(`Instagram publish gagal: ${publishData.error?.message || publishRes.statusText}`);
+  }
+
+  const externalUrl = await fetchIgPermalink(publishData.id, userAccessToken);
+
+  return {
+    status: "published",
+    externalId: publishData.id,
+    externalUrl,
+  };
+}
+
+export async function publishFacebookPhotoOrMulti(input: PublishInput): Promise<PublishResult> {
+  const { fbPageId, fbPageToken } = await getMetaCredentials();
+  if (!fbPageId) {
+    throw new Error("Facebook Page ID tidak ditemukan. Hubungkan ulang Meta di halaman Settings.");
+  }
+
+  const imageUrls = getImageUrls(input).slice(0, 10);
+  if (imageUrls.length === 0) {
+    throw new Error("Minimal 1 gambar diperlukan untuk Facebook Photo.");
+  }
+
+  const scheduledUnix = Math.floor(new Date(input.job.scheduled_at).getTime() / 1000);
+  const nowUnix = Math.floor(Date.now() / 1000);
+  const deltaSeconds = scheduledUnix - nowUnix;
+  const canNativeSchedule = deltaSeconds >= 12 * 60 && deltaSeconds <= 29 * 24 * 60 * 60;
+
+  if (imageUrls.length === 1) {
+    const params = new URLSearchParams({
+      url: imageUrls[0],
+      message: input.caption,
+      access_token: fbPageToken,
+    });
+    if (canNativeSchedule) {
+      params.set("published", "false");
+      params.set("scheduled_publish_time", String(scheduledUnix));
+    }
+
+    const res = await fetch(`${GRAPH_BASE}/${fbPageId}/photos`, {
+      method: "POST",
+      body: params,
+    });
+    const data = (await res.json()) as {
+      id?: string;
+      post_id?: string;
+      error?: { message?: string };
+    };
+    if (!res.ok || !data.id) {
+      throw new Error(`Facebook photo publish gagal: ${data.error?.message || res.statusText}`);
+    }
+
+    const externalId = data.post_id || data.id;
+    return {
+      status: canNativeSchedule ? "scheduled_native" : "published",
+      externalId,
+      externalUrl: `https://www.facebook.com/${externalId}`,
+    };
+  }
+
+  const attachedMedia: Array<{ media_fbid: string }> = [];
+  for (const url of imageUrls) {
+    const photoRes = await fetch(`${GRAPH_BASE}/${fbPageId}/photos`, {
+      method: "POST",
+      body: new URLSearchParams({
+        url,
+        published: "false",
+        access_token: fbPageToken,
+      }),
+    });
+    const photoData = (await photoRes.json()) as { id?: string; error?: { message?: string } };
+    if (!photoRes.ok || !photoData.id) {
+      throw new Error(
+        `Facebook upload multi-photo gagal: ${photoData.error?.message || photoRes.statusText}`
+      );
+    }
+    attachedMedia.push({ media_fbid: photoData.id });
+  }
+
+  const feedParams = new URLSearchParams({
+    message: input.caption,
+    attached_media: JSON.stringify(attachedMedia),
+    access_token: fbPageToken,
+  });
+  if (canNativeSchedule) {
+    feedParams.set("published", "false");
+    feedParams.set("scheduled_publish_time", String(scheduledUnix));
+  }
+
+  const feedRes = await fetch(`${GRAPH_BASE}/${fbPageId}/feed`, {
+    method: "POST",
+    body: feedParams,
+  });
+  const feedData = (await feedRes.json()) as { id?: string; error?: { message?: string } };
+  if (!feedRes.ok || !feedData.id) {
+    throw new Error(
+      `Facebook multi-photo feed gagal: ${feedData.error?.message || feedRes.statusText}`
+    );
+  }
+
+  return {
+    status: canNativeSchedule ? "scheduled_native" : "published",
+    externalId: feedData.id,
+    externalUrl: `https://www.facebook.com/${feedData.id}`,
+  };
+}
+
 export async function publishInstagramReel(input: PublishInput): Promise<PublishResult> {
   const { userAccessToken, igUserId } = await getMetaCredentials();
   if (!igUserId) {

@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { JobStatus, PostWithJobs } from "@/lib/types";
-import { PLATFORM_LABELS } from "@/lib/types";
+import { getPlatformLabel } from "@/lib/types";
 
 const STATUS_STYLES: Record<JobStatus, { label: string; className: string }> = {
   queued: { label: "Queued", className: "bg-slate-100 text-slate-700" },
@@ -164,6 +164,13 @@ export function QueueView() {
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-semibold text-slate-900">{post.file_name}</h2>
+                    {post.post_type === "image" && (
+                      <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
+                        {(post.media_items?.length ?? 1) > 1
+                          ? `Carousel (${post.media_items?.length} slide)`
+                          : "Single Image"}
+                      </span>
+                    )}
                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
                       Jadwal: {formatDateTime(post.scheduled_at)}
                     </span>
@@ -231,7 +238,7 @@ export function QueueView() {
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-slate-800">
-                            {PLATFORM_LABELS[job.platform]}
+                            {getPlatformLabel(job.platform, post.post_type)}
                           </span>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${style.className}`}

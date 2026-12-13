@@ -1,10 +1,15 @@
-import { deleteR2Object } from "@/lib/r2";
+import { deleteR2Objects } from "@/lib/r2";
 import { getAppSettings, getSupabaseAdmin } from "@/lib/supabase";
 import type { PlatformJobRow, PostRow, PublishResult } from "@/lib/types";
-import { publishFacebookReel, publishInstagramReel } from "./meta";
+import {
+  publishFacebookPhotoOrMulti,
+  publishFacebookReel,
+  publishInstagramImageOrCarousel,
+  publishInstagramReel,
+} from "./meta";
 import { publishYouTubeShort } from "./youtube";
 import { publishLinkedInVideo } from "./linkedin";
-import { publishTikTokVideo } from "./tiktok";
+import { publishTikTokPhoto, publishTikTokVideo } from "./tiktok";
 import { publishThreadsPost } from "./threads";
 import { publishPortfolioArticle, syncPortfolioSocialLinksIfPublished } from "./portfolio";
 
@@ -13,7 +18,13 @@ const TERMINAL_SUCCESS_STATUSES = new Set(["published", "scheduled_native", "sen
 export async function cleanupR2IfPostComplete(postId: string): Promise<boolean> {
   const sb = getSupabaseAdmin();
   const { data: post } = await sb.from("posts").select("*").eq("id", postId).single();
-  if (!post || post.r2_deleted_at || !post.r2_key) return false;
+  if (!post || post.r2_deleted_at) return false;
+
+  const mediaKeys = Array.isArray((post as PostRow).media_items)
+    ? (post as PostRow).media_items!.map((m) => m.r2Key).filter(Boolean)
+    : [];
+  const allKeys = [post.r2_key, ...mediaKeys].filter(Boolean);
+  if (allKeys.length === 0) return false;
 
   const { data: jobs } = await sb.from("platform_jobs").select("status").eq("post_id", postId);
   if (!jobs || jobs.length === 0) return false;
@@ -22,14 +33,14 @@ export async function cleanupR2IfPostComplete(postId: string): Promise<boolean> 
   if (!allDone) return false;
 
   try {
-    await deleteR2Object(post.r2_key);
+    await deleteR2Objects(allKeys);
     await sb
       .from("posts")
       .update({ r2_deleted_at: new Date().toISOString() })
       .eq("id", postId);
     return true;
   } catch (err) {
-    console.error(`[R2 cleanup] gagal hapus ${post.r2_key}:`, err);
+    console.error(`[R2 cleanup] gagal hapus ${allKeys.join(", ")}:`, err);
     return false;
   }
 }
@@ -93,12 +104,17 @@ export async function executePlatformJob(
 
   try {
     let result: PublishResult;
+    const isImagePost = post.post_type === "image";
     switch (job.platform) {
       case "instagram":
-        result = await publishInstagramReel(input);
+        result = isImagePost
+          ? await publishInstagramImageOrCarousel(input)
+          : await publishInstagramReel(input);
         break;
       case "facebook":
-        result = await publishFacebookReel(input);
+        result = isImagePost
+          ? await publishFacebookPhotoOrMulti(input)
+          : await publishFacebookReel(input);
         break;
       case "youtube":
         result = await publishYouTubeShort(input);
@@ -107,7 +123,9 @@ export async function executePlatformJob(
         result = await publishLinkedInVideo(input);
         break;
       case "tiktok":
-        result = await publishTikTokVideo(input);
+        result = isImagePost
+          ? await publishTikTokPhoto(input)
+          : await publishTikTokVideo(input);
         break;
       case "threads":
         result = await publishThreadsPost(input);

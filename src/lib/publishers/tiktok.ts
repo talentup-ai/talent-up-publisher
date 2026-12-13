@@ -143,3 +143,82 @@ export async function publishTikTokVideo(input: PublishInput): Promise<PublishRe
     externalId: initData.data.publish_id,
   };
 }
+
+export async function publishTikTokPhoto(input: PublishInput): Promise<PublishResult> {
+  const accessToken = await getValidTikTokAccessToken();
+  const appUrl = (
+    process.env.NEXT_PUBLIC_APP_URL || "https://talent-up-publisher-z5w7.vercel.app"
+  ).replace(/\/$/, "");
+
+  const items =
+    (input.post.media_items ?? []).length > 0
+      ? input.post.media_items!
+      : input.post.video_url?.trim()
+      ? [{ r2Key: input.post.r2_key, url: input.post.video_url, fileName: input.post.file_name }]
+      : [];
+
+  if (items.length === 0) {
+    throw new Error("Minimal 1 gambar diperlukan untuk TikTok Photo Mode.");
+  }
+
+  const photoImages = items.slice(0, 35).map((item) => {
+    if (item.r2Key) {
+      return `${appUrl}/api/media/${item.r2Key}`;
+    }
+    return item.url;
+  });
+
+  const isDirect = input.settings.tiktok_mode === "DIRECT_POST";
+  const safeTitle = Array.from(input.title || input.caption || "")
+    .slice(0, 90)
+    .join("");
+  const safeDescription = Array.from(input.caption || "")
+    .slice(0, 4000)
+    .join("");
+
+  const postInfo: Record<string, unknown> = {
+    title: safeTitle,
+    description: safeDescription,
+  };
+  if (isDirect) {
+    postInfo.privacy_level = "PUBLIC_TO_EVERYONE";
+    postInfo.disable_comment = false;
+    postInfo.auto_add_music = true;
+  }
+
+  const initRes = await fetch("https://open.tiktokapis.com/v2/post/publish/content/init/", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json; charset=UTF-8",
+    },
+    body: JSON.stringify({
+      post_info: postInfo,
+      source_info: {
+        source: "PULL_FROM_URL",
+        photo_cover_index: 0,
+        photo_images: photoImages,
+      },
+      post_mode: isDirect ? "DIRECT_POST" : "MEDIA_UPLOAD",
+      media_type: "PHOTO",
+    }),
+  });
+
+  const initData = (await initRes.json()) as {
+    data?: { publish_id?: string };
+    error?: { code?: string; message?: string };
+  };
+
+  if (!initRes.ok || initData.error?.code !== "ok" && !initData.data?.publish_id) {
+    throw new Error(
+      `TikTok Photo init gagal (${initData.error?.code || initRes.status}): ${
+        initData.error?.message || initRes.statusText
+      }`
+    );
+  }
+
+  return {
+    status: isDirect ? "published" : "sent_to_draft",
+    externalId: initData.data?.publish_id,
+  };
+}

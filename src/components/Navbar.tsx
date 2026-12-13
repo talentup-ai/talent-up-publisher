@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Bot,
   CalendarClock,
+  Image as ImageIcon,
   Layers,
   LogOut,
   PenSquare,
@@ -14,6 +15,7 @@ import {
 
 const NAV_ITEMS = [
   { href: "/", label: "Batch Video", icon: UploadCloud },
+  { href: "/image", label: "Image & Carousel", icon: ImageIcon },
   { href: "/text", label: "Text Post", icon: PenSquare },
   { href: "/automation", label: "Auto-Reply", icon: Bot },
   { href: "/queue", label: "Queue & History", icon: CalendarClock },

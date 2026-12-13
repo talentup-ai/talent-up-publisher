@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
 -- 3. Daftar video yang di-upload (1 baris = 1 konten video)
 CREATE TABLE IF NOT EXISTS posts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  post_type TEXT NOT NULL DEFAULT 'video' CHECK (post_type IN ('video', 'text')),
+  post_type TEXT NOT NULL DEFAULT 'video' CHECK (post_type IN ('video', 'text', 'image')),
   file_name TEXT NOT NULL,
   r2_key TEXT NOT NULL DEFAULT '',
   video_url TEXT NOT NULL DEFAULT '',
@@ -43,12 +43,14 @@ CREATE TABLE IF NOT EXISTS posts (
   r2_deleted_at TIMESTAMPTZ,
   article_draft JSONB,
   canonical_article_url TEXT,
+  media_items JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS post_type TEXT NOT NULL DEFAULT 'video';
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS article_draft JSONB;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS canonical_article_url TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS media_items JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 -- 4. Job publikasi per platform untuk setiap video
 CREATE TABLE IF NOT EXISTS platform_jobs (
@@ -81,6 +83,10 @@ ON CONFLICT (id) DO NOTHING;
 -- 6. Migrasi constraint platform_jobs & oauth_tokens jika tabel sudah dibuat sebelumnya
 DO $$
 BEGIN
+  ALTER TABLE posts DROP CONSTRAINT IF EXISTS posts_post_type_check;
+  ALTER TABLE posts
+    ADD CONSTRAINT posts_post_type_check
+    CHECK (post_type IN ('video', 'text', 'image'));
   ALTER TABLE platform_jobs DROP CONSTRAINT IF EXISTS platform_jobs_platform_check;
   ALTER TABLE platform_jobs
     ADD CONSTRAINT platform_jobs_platform_check

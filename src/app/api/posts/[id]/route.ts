@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
-import { deleteR2Object } from "@/lib/r2";
+import { deleteR2Objects } from "@/lib/r2";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import type { MediaItem } from "@/lib/types";
 
 export async function PATCH(
   request: Request,
@@ -70,12 +71,22 @@ export async function DELETE(
     const { id } = await context.params;
     const sb = getSupabaseAdmin();
 
-    const { data: post } = await sb.from("posts").select("r2_key, r2_deleted_at").eq("id", id).maybeSingle();
-    if (post && !post.r2_deleted_at && post.r2_key) {
-      try {
-        await deleteR2Object(post.r2_key);
-      } catch (err) {
-        console.warn("[DELETE post] gagal hapus objek R2:", err);
+    const { data: post } = await sb
+      .from("posts")
+      .select("r2_key, r2_deleted_at, media_items")
+      .eq("id", id)
+      .maybeSingle();
+    if (post && !post.r2_deleted_at) {
+      const mediaKeys = Array.isArray(post.media_items)
+        ? (post.media_items as MediaItem[]).map((m) => m.r2Key).filter(Boolean)
+        : [];
+      const allKeys = [post.r2_key, ...mediaKeys].filter(Boolean);
+      if (allKeys.length > 0) {
+        try {
+          await deleteR2Objects(allKeys);
+        } catch (err) {
+          console.warn("[DELETE post] gagal hapus objek R2:", err);
+        }
       }
     }
 

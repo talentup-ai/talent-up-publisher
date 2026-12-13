@@ -9,6 +9,7 @@ import {
   Clock,
   ExternalLink,
   GripVertical,
+  Image as ImageIcon,
   Loader2,
   PenSquare,
   RefreshCw,
@@ -16,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import type { PostWithJobs } from "@/lib/types";
-import { PLATFORM_LABELS } from "@/lib/types";
+import { getPlatformLabel } from "@/lib/types";
 
 interface ExternalCalendarItem {
   id: string;
@@ -64,7 +65,7 @@ function buildMonthGrid(year: number, monthIndex: number): Date[] {
 }
 
 interface CalendarViewProps {
-  mode?: "all" | "video" | "text";
+  mode?: "all" | "video" | "text" | "image";
   refreshKey?: number;
 }
 
@@ -207,10 +208,11 @@ export function CalendarView({ mode = "all", refreshKey = 0 }: CalendarViewProps
     year: "numeric",
   }).format(new Date(viewYear, viewMonth, 1));
 
-  // Filter post & external items sesuai mode halaman (video vs text)
+  // Filter post & external items sesuai mode halaman (video vs text vs image)
   const filteredPosts = useMemo(() => {
     if (mode === "video") return posts.filter((p) => (p.post_type ?? "video") === "video");
     if (mode === "text") return posts.filter((p) => p.post_type === "text");
+    if (mode === "image") return posts.filter((p) => p.post_type === "image");
     return posts;
   }, [posts, mode]);
 
@@ -278,6 +280,8 @@ export function CalendarView({ mode = "all", refreshKey = 0 }: CalendarViewProps
               ? "Kalender Jadwal Video"
               : mode === "text"
               ? "Kalender Jadwal Text (LinkedIn & Threads)"
+              : mode === "image"
+              ? "Kalender Jadwal Image & Carousel"
               : "Kalender Jadwal Konten"}
           </h2>
           <p className="text-xs text-slate-500">
@@ -435,6 +439,8 @@ export function CalendarView({ mode = "all", refreshKey = 0 }: CalendarViewProps
                     {dayPosts.map((post) => {
                       const canDrag = isPostDraggable(post);
                       const isText = post.post_type === "text";
+                      const isImage = post.post_type === "image";
+                      const slideCount = post.media_items?.length ?? 0;
                       const title =
                         post.global_caption?.trim().split("\n")[0] || post.file_name || "Konten";
 
@@ -471,10 +477,17 @@ export function CalendarView({ mode = "all", refreshKey = 0 }: CalendarViewProps
                               )}
                               {isText ? (
                                 <PenSquare className="h-3 w-3 shrink-0" />
+                              ) : isImage ? (
+                                <ImageIcon className="h-3 w-3 shrink-0" />
                               ) : (
                                 <Video className="h-3 w-3 shrink-0" />
                               )}
                               <span>{formatTime(post.scheduled_at)}</span>
+                              {isImage && slideCount > 1 && (
+                                <span className="rounded bg-indigo-100 px-1 text-[9px] text-indigo-700">
+                                  {slideCount}x
+                                </span>
+                              )}
                             </span>
                             <span className="shrink-0 text-[10px] opacity-75">
                               {post.platform_jobs.length}ch
@@ -568,7 +581,7 @@ export function CalendarView({ mode = "all", refreshKey = 0 }: CalendarViewProps
                         : "bg-indigo-100 text-indigo-800"
                     }`}
                   >
-                    {PLATFORM_LABELS[job.platform]}: {job.status}
+                    {getPlatformLabel(job.platform, selectedPost.post_type)}: {job.status}
                   </span>
                 ))}
               </div>

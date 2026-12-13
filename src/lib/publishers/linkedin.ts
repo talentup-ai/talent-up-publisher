@@ -151,7 +151,21 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
   }
 
   const isTextPost = input.post.post_type === "text";
-  const hasMedia = Boolean(input.post.video_url?.trim());
+  const isImagePost = input.post.post_type === "image";
+  const imageItems = (input.post.media_items ?? []).map((m) => m.url).filter(Boolean);
+  const effectiveImageUrls =
+    imageItems.length > 0
+      ? imageItems
+      : input.post.video_url?.trim()
+      ? [input.post.video_url.trim()]
+      : [];
+  const hasMedia = isImagePost
+    ? effectiveImageUrls.length > 0
+    : Boolean(input.post.video_url?.trim());
+
+  const safeTitle = Array.from(input.title || input.post.file_name || "")
+    .slice(0, 120)
+    .join("");
 
   const postBody: Record<string, unknown> = {
     author: authorUrn,
@@ -167,11 +181,33 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
   };
 
   if (hasMedia) {
-    if (isTextPost) {
+    if (isImagePost) {
+      const imageUrns: string[] = [];
+      for (const imgUrl of effectiveImageUrls.slice(0, 20)) {
+        imageUrns.push(await uploadLinkedInImage(token.accessToken, authorUrn, imgUrl));
+      }
+      if (imageUrns.length === 1) {
+        postBody.content = {
+          media: {
+            title: safeTitle,
+            id: imageUrns[0],
+          },
+        };
+      } else {
+        postBody.content = {
+          multiImage: {
+            images: imageUrns.map((id, idx) => ({
+              id,
+              altText: `Slide ${idx + 1}`,
+            })),
+          },
+        };
+      }
+    } else if (isTextPost) {
       const imageUrn = await uploadLinkedInImage(token.accessToken, authorUrn, input.post.video_url);
       postBody.content = {
         media: {
-          title: (input.title || input.post.file_name).slice(0, 120),
+          title: safeTitle,
           id: imageUrn,
         },
       };
@@ -179,7 +215,7 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
       const videoUrn = await uploadLinkedInVideo(token.accessToken, authorUrn, input.post.video_url);
       postBody.content = {
         media: {
-          title: (input.title || input.post.file_name).slice(0, 120),
+          title: safeTitle,
           id: videoUrn,
         },
       };

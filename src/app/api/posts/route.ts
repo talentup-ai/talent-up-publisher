@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import type { ArticleDraft, Platform } from "@/lib/types";
+import type { ArticleDraft, MediaItem, Platform, PostType } from "@/lib/types";
 import { ALL_PLATFORMS } from "@/lib/types";
 
 /** Hapus lone surrogate UTF-16 agar tidak pernah menyebabkan "Empty or invalid json" di Supabase */
@@ -20,10 +20,11 @@ function safeSlice(input: string, maxChars: number): string {
 }
 
 interface BatchPostInput {
-  postType?: "video" | "text";
+  postType?: PostType;
   fileName: string;
   r2Key?: string;
   videoUrl?: string;
+  mediaItems?: MediaItem[];
   fileSizeBytes?: number;
   durationSeconds?: number;
   globalCaption: string;
@@ -81,13 +82,24 @@ export async function POST(request: Request) {
     const createdPostIds: string[] = [];
 
     for (const item of items) {
-      const postType = item.postType === "text" ? "text" : "video";
+      const postType: PostType =
+        item.postType === "text" ? "text" : item.postType === "image" ? "image" : "video";
       const validPlatforms = (item.platforms ?? []).filter((p) => ALL_PLATFORMS.includes(p));
+      const cleanMediaItems: MediaItem[] = (item.mediaItems ?? [])
+        .filter((m) => m && m.r2Key && m.url)
+        .map((m) => ({
+          r2Key: m.r2Key,
+          url: m.url,
+          fileName: safeUnicode(m.fileName || "image.jpg"),
+          fileSizeBytes: m.fileSizeBytes,
+        }));
+
       if (
         !item.scheduledAt ||
         validPlatforms.length === 0 ||
         (postType === "video" && (!item.r2Key || !item.videoUrl)) ||
-        (postType === "text" && !item.globalCaption?.trim())
+        (postType === "text" && !item.globalCaption?.trim()) ||
+        (postType === "image" && cleanMediaItems.length === 0)
       ) {
         return NextResponse.json(
           { error: `Data tidak lengkap untuk "${item.fileName || "postingan"}".` },
@@ -97,6 +109,7 @@ export async function POST(request: Request) {
 
       const cleanCaption = safeUnicode(item.globalCaption ?? "");
       const cleanFileName = safeUnicode(item.fileName);
+      const firstMedia = cleanMediaItems[0];
 
       const { data: post, error: postErr } = await sb
         .from("posts")
@@ -106,9 +119,12 @@ export async function POST(request: Request) {
             cleanFileName ||
             (postType === "text"
               ? safeSlice(cleanCaption.trim(), 48) || "Text Post"
+              : postType === "image"
+              ? safeSlice(cleanCaption.trim(), 48) || firstMedia?.fileName || "Image Post"
               : "video.mp4"),
-          r2_key: item.r2Key ?? "",
-          video_url: item.videoUrl ?? "",
+          r2_key: postType === "image" ? firstMedia?.r2Key ?? "" : item.r2Key ?? "",
+          video_url: postType === "image" ? firstMedia?.url ?? "" : item.videoUrl ?? "",
+          media_items: postType === "image" ? cleanMediaItems : [],
           file_size_bytes: item.fileSizeBytes ?? null,
           duration_seconds: item.durationSeconds ?? null,
           global_caption: cleanCaption,

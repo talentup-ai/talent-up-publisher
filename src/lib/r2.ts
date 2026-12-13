@@ -48,10 +48,16 @@ export async function createPresignedVideoUpload(fileName: string, _contentType:
   };
 }
 
-export async function deleteR2Object(key: string): Promise<void> {
+export async function deleteR2Objects(keys: string[]): Promise<void> {
+  const uniqueKeys = Array.from(new Set(keys.map((k) => k.trim()).filter(Boolean)));
+  if (uniqueKeys.length === 0) return;
   const sb = getSupabaseAdmin();
-  const { error } = await sb.storage.from(STORAGE_BUCKET).remove([key]);
+  const { error } = await sb.storage.from(STORAGE_BUCKET).remove(uniqueKeys);
   if (error) {
-    throw new Error(`Gagal menghapus video dari Supabase Storage: ${error.message}`);
+    throw new Error(`Gagal menghapus media dari Supabase Storage: ${error.message}`);
   }
+}
+
+export async function deleteR2Object(key: string): Promise<void> {
+  await deleteR2Objects([key]);
 }

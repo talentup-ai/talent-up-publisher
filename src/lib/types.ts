@@ -23,7 +23,14 @@ export interface ArticleDraft {
 
 export type OAuthProvider = "meta" | "youtube" | "linkedin" | "tiktok" | "threads";
 
-export type PostType = "video" | "text";
+export type PostType = "video" | "text" | "image";
+
+export interface MediaItem {
+  r2Key: string;
+  url: string;
+  fileName: string;
+  fileSizeBytes?: number;
+}
 
 export type JobStatus =
   | "queued"
@@ -70,6 +77,7 @@ export interface PostRow {
   r2_deleted_at: string | null;
   article_draft: ArticleDraft | null;
   canonical_article_url: string | null;
+  media_items?: MediaItem[];
   created_at: string;
 }
 
@@ -148,6 +156,14 @@ export const ALL_PLATFORMS: Platform[] = [
 
 export const TEXT_PLATFORMS: Platform[] = ["linkedin", "threads"];
 
+export const IMAGE_PLATFORMS: Platform[] = [
+  "instagram",
+  "facebook",
+  "linkedin",
+  "threads",
+  "tiktok",
+];
+
 export const PLATFORM_LABELS: Record<Platform, string> = {
   instagram: "Instagram Reels",
   facebook: "Facebook Reels",
@@ -157,3 +173,12 @@ export const PLATFORM_LABELS: Record<Platform, string> = {
   threads: "Threads",
   portfolio_article: "Artikel Portfolio",
 };
+
+export function getPlatformLabel(platform: Platform, postType?: PostType): string {
+  if (postType === "image") {
+    if (platform === "instagram") return "Instagram Feed";
+    if (platform === "facebook") return "Facebook Photo";
+    if (platform === "tiktok") return "TikTok Photo";
+  }
+  return PLATFORM_LABELS[platform];
+}
