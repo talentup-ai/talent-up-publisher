@@ -26,6 +26,19 @@ async function handleProxy(
   headOnly: boolean
 ) {
   const { key: segments } = await context.params;
+
+  // TikTok URL prefix verification file (/api/media/tiktok...txt)
+  if (segments?.length === 1 && segments[0] === "tiktokSb8eboJ5Axj2kpZNrWd9uBVwJ3qTxcIK.txt") {
+    const body = "tiktok-developers-site-verification=Sb8eboJ5Axj2kpZNrWd9uBVwJ3qTxcIK";
+    return new NextResponse(headOnly ? null : body, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Length": String(Buffer.byteLength(body)),
+      },
+    });
+  }
+
   const key = resolveStorageKey(segments);
   if (!key) {
     return NextResponse.json({ error: "Invalid media key" }, { status: 400 });
