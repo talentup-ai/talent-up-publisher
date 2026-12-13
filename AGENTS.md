@@ -1,0 +1,59 @@
+# Project Guide & Engineering Rules — Talent Up Content Hub
+
+Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan yang wajib diikuti oleh setiap agen/developer yang melanjutkan project `talent-up-publisher`.
+
+---
+
+## 1. Prinsip Utama & Larangan Keras
+- **100% Official API Only (Anti-Banned):** DILARANG keras menggunakan browser automation (Playwright/Puppeteer/Selenium), cookie scraping, atau unofficial API untuk login/posting ke media sosial. Semua publikasi wajib melalui Official OAuth & REST/Graph API resmi.
+- **100% Gratis & Zero-VPS:** Jangan memperkenalkan layanan berbayar wajib atau komponen yang membutuhkan VPS/worker 24/7 (seperti Redis, BullMQ, Docker daemon). Aplikasi harus tetap berjalan di **Vercel (Hobby Free Tier)** + **Supabase (Free Tier)** + **GitHub Actions Cron**.
+- **Keamanan Secret:** Jangan pernah menyentuh, memodifikasi, meng-commit, atau mengekspos `.env.local` / token OAuth. Semua OAuth token di database wajib terenkripsi AES-256-GCM (`src/lib/crypto.ts`).
+
+---
+
+## 2. Arsitektur & Infrastruktur Aktif
+- **Production URL:** `https://talent-up-publisher-z5w7.vercel.app`
+- **Framework:** Next.js 15 (App Router, TypeScript, Tailwind CSS v4).
+- **Database & Storage:** **Supabase** (`supabase/schema.sql`) — menggunakan **Supabase Storage** (bucket publik `videos`, batas maks 50 MB/file, gratis tanpa kartu kredit). **Cloudflare R2 sudah tidak dipakai** (file `src/lib/r2.ts` dipertahankan sebagai adapter ke Supabase Storage agar import tetap konsisten).
+- **Auto-Cleanup:** File media sementara di Supabase Storage wajib otomatis dihapus setelah semua `platform_jobs` untuk post tersebut mencapai status terminal sukses (`published`, `scheduled_native`, `sent_to_draft`).
+- **Cron 24/7:** `.github/workflows/cron-publish.yml` memanggil `POST /api/cron/publish` setiap 15 menit. Endpoint cron memiliki **25s time-budget guard** agar tidak terkena timeout 60s Vercel Hobby.
+
+---
+
+## 3. Aturan Integrasi Platform (Verified in Production)
+1. **Meta (Instagram & Facebook — `src/lib/publishers/meta.ts`):**
+   - Menggunakan Facebook Login for Business (`META_CONFIG_ID`).
+   - Callback (`src/app/api/oauth/[provider]/callback/route.ts`) wajib membaca `/me/accounts` DAN fallback ke `debug_token` → `granular_scopes` untuk mengekstrak `fb_page_id` & `ig_user_id`.
+   - **Instagram Reels:** Wajib menyimpan `creation_id` ke `platform_jobs.external_id` sebelum polling agar retry/cron berikutnya tidak upload ulang jika transcoding >35 detik. Mendukung `collaborators` (default `@nugrohoamdal`).
+   - **Ad Account Isolation:** Jangan pernah meminta atau menggunakan scope iklan (`ads_management`/`ads_read`) untuk menjaga keamanan akun iklan Meta user.
+2. **LinkedIn (`src/lib/publishers/linkedin.ts`):**
+   - Gunakan header `LinkedIn-Version: 202602` (jangan downgrade ke `202502` yang sudah inactive).
+   - **Little Text Format Escaping:** Semua teks `commentary` wajib melewati `escapeLinkedInCommentary()` (escape `\|{}@[]()<>*_~`) agar LinkedIn tidak memotong teks secara diam-diam saat bertemu tanda kurung `(`.
+3. **Threads (`src/lib/publishers/threads.ts` & `src/lib/threads-utils.ts`):**
+   - OAuth wajib menyertakan `threads_basic,threads_content_publish,threads_manage_replies`.
+   - Tulisan >490 karakter otomatis dipecah (`splitIntoThreadChunks`) menjadi utas bersambung menggunakan `reply_to_id`.
+4. **TikTok (`src/lib/publishers/tiktok.ts`):**
+   - OAuth v2 wajib memakai **PKCE** dengan `code_challenge_method=S256` format **hex** (bukan base64url) dan cookie `oauth_verifier_tiktok`.
+   - Default mode adalah `DRAFT_INBOX` (scope `user.info.basic,video.upload`), bukan `DIRECT_POST`.
+   - *Catatan Photo/Carousel TikTok:* TikTok Photo API (`/v2/post/publish/content/init/`) mewajibkan `PULL_FROM_URL` dari domain yang terverifikasi di TikTok Developer Portal (jika memakai Supabase URL langsung akan kena `url_ownership_unverified`, perlu proxy lewat domain Vercel jika diimplementasikan).
+5. **Portfolio Article SEO & GEO + Gemini AI (`src/lib/publishers/portfolio.ts`, `src/lib/ai-article.ts`):**
+   - Endpoint: `POST https://backend-assistant-one.vercel.app/api/articles/publish` (header `Authorization: Bearer ${PORTFOLIO_API_SECRET}`).
+   - Bersifat **non-blocking** & **idempotent** (mendukung upsert berdasarkan `slug` untuk melengkapi `social_links` lewat `syncPortfolioSocialLinksIfPublished`).
+   - Gemini AI menggunakan model aktif (`gemini-3.5-flash-lite` dengan fallback `gemini-flash-latest` / `gemini-3.1-flash-lite`; jangan pakai `gemini-2.5-flash` yang sudah deprecated).
+6. **Instagram Auto-Reply & Ice Breaker DM (`src/app/api/webhooks/meta/route.ts`, `/automation`):**
+   - Mendukung webhook `comments`, `messages`, dan `messaging_postbacks` (Ice Breaker membalas default dengan link `https://nugrohoamdalportfolio.dpdns.org/bio`).
+
+---
+
+## 4. Standar UI/UX & Penanganan Teks
+- **UI Bahasa Indonesia:** Seluruh label UI, pesan error, dan panduan menggunakan Bahasa Indonesia yang ringkas dan jelas (kecuali istilah tombol yang disepakati user seperti `Post Now`, `Retry`, `Sync Links`, `Schedule All Ready`).
+- **Tampilan Paralel + Kalender Inline:** Halaman pembuatan konten (seperti Batch Video `/` dan Text Post `/text`) harus menampilkan kartu input paralel dan menyertakan **Kalender Drag & Drop (`CalendarView`)** langsung di halaman yang sama (jangan dipisah ke tab terpisah).
+- **Unicode Formatting & Safe Slicing:**
+  - Gunakan `TextFormatToolbar` (`src/lib/unicode-format.ts`) untuk Bold/Italic/Bullet Unicode pada input teks/caption.
+  - **Wajib** gunakan `Array.from(str).slice(...)` dan `safeUnicode()` (jangan `.slice()` langsung pada string JS) untuk memotong teks yang mengandung huruf Bold/Italic Unicode atau emoji agar tidak menghasilkan lone UTF-16 surrogate (`Empty or invalid json` di Supabase).
+- **Full Caption Visibility:** Di `QueueView` dan modal `CalendarView`, tampilkan seluruh caption secara penuh (`whitespace-pre-wrap`, tanpa `line-clamp-2`).
+
+---
+
+## 5. Verifikasi Sebelum Selesai
+- Setiap perubahan kode wajib lulus `npx tsc --noEmit` dan `npm run build` sebelum di-commit dan di-push ke branch `main`.
