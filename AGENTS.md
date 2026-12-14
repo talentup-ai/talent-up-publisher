@@ -15,7 +15,7 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 - **Production URL:** `https://talent-up-publisher-z5w7.vercel.app`
 - **Framework:** Next.js 15 (App Router, TypeScript, Tailwind CSS v4).
 - **Database & Storage:** **Supabase** (`supabase/schema.sql`) — menggunakan **Supabase Storage** (bucket publik `videos`, batas maks 50 MB/file, gratis tanpa kartu kredit). **Cloudflare R2 sudah tidak dipakai** (file `src/lib/r2.ts` dipertahankan sebagai adapter ke Supabase Storage agar import tetap konsisten).
-- **Auto-Cleanup:** File media sementara di Supabase Storage wajib otomatis dihapus setelah semua `platform_jobs` untuk post tersebut mencapai status terminal sukses (`published`, `scheduled_native`, `sent_to_draft`).
+- **Auto-Cleanup:** File media sementara di Supabase Storage (`r2_key` dan seluruh slide di `posts.media_items`) wajib otomatis dihapus lewat `deleteR2Objects()` setelah semua `platform_jobs` untuk post tersebut mencapai status terminal sukses (`published`, `scheduled_native`, `sent_to_draft`).
 - **Cron 24/7:** `.github/workflows/cron-publish.yml` memanggil `POST /api/cron/publish` setiap 15 menit. Endpoint cron memiliki **25s time-budget guard** agar tidak terkena timeout 60s Vercel Hobby.
 
 ---
@@ -35,7 +35,7 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 4. **TikTok (`src/lib/publishers/tiktok.ts`):**
    - OAuth v2 wajib memakai **PKCE** dengan `code_challenge_method=S256` format **hex** (bukan base64url) dan cookie `oauth_verifier_tiktok`.
    - Default mode adalah `DRAFT_INBOX` (scope `user.info.basic,video.upload`), bukan `DIRECT_POST`.
-   - *Catatan Photo/Carousel TikTok:* TikTok Photo API (`/v2/post/publish/content/init/`) mewajibkan `PULL_FROM_URL` dari domain yang terverifikasi di TikTok Developer Portal (jika memakai Supabase URL langsung akan kena `url_ownership_unverified`, perlu proxy lewat domain Vercel jika diimplementasikan).
+   - *Photo/Carousel TikTok (`post_type = 'image'`):* Menggunakan TikTok Photo API (`/v2/post/publish/content/init/`, `media_type: "PHOTO"`, `PULL_FROM_URL`) melalui proxy domain Vercel (`src/app/api/media/[...key]/route.ts`) agar tidak terkena `url_ownership_unverified`. File verifikasi `tiktokSb8eboJ5Axj2kpZNrWd9uBVwJ3qTxcIK.txt` dilayani di root (`public/`) dan di `/api/media/`.
 5. **Portfolio Article SEO & GEO + Gemini AI (`src/lib/publishers/portfolio.ts`, `src/lib/ai-article.ts`):**
    - Endpoint: `POST https://backend-assistant-one.vercel.app/api/articles/publish` (header `Authorization: Bearer ${PORTFOLIO_API_SECRET}`).
    - Bersifat **non-blocking** & **idempotent** (mendukung upsert berdasarkan `slug` untuk melengkapi `social_links` lewat `syncPortfolioSocialLinksIfPublished`).
@@ -47,7 +47,8 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 
 ## 4. Standar UI/UX & Penanganan Teks
 - **UI Bahasa Indonesia:** Seluruh label UI, pesan error, dan panduan menggunakan Bahasa Indonesia yang ringkas dan jelas (kecuali istilah tombol yang disepakati user seperti `Post Now`, `Retry`, `Sync Links`, `Schedule All Ready`).
-- **Tampilan Paralel + Kalender Inline:** Halaman pembuatan konten (seperti Batch Video `/` dan Text Post `/text`) harus menampilkan kartu input paralel dan menyertakan **Kalender Drag & Drop (`CalendarView`)** langsung di halaman yang sama (jangan dipisah ke tab terpisah).
+- **Tampilan Paralel + Kalender Inline:** Halaman pembuatan konten (Batch Video `/`, Single Image & Carousel `/image`, dan Text Post `/text`) harus menampilkan kartu input paralel dan menyertakan **Kalender Drag & Drop (`CalendarView`)** langsung di halaman yang sama (jangan dipisah ke tab terpisah).
+- **Drag & Drop Zone Tanpa Redundansi (Batch Video & Image):** Pada `BatchUploader` (`/`) dan `ImagePostUploader` (`/image`), state awal `drafts` dimulai kosong (`[]`) dengan 1 kotak Drag & Drop utama di atas (hindari kartu kosong atau tombol tambah post redundan saat baru dibuka). Setiap drop gambar di `/image` otomatis membuat 1 kartu baru (1 gambar = Single Image, 2–10 gambar = Carousel).
 - **Unicode Formatting & Safe Slicing:**
   - Gunakan `TextFormatToolbar` (`src/lib/unicode-format.ts`) untuk Bold/Italic/Bullet Unicode pada input teks/caption.
   - **Wajib** gunakan `Array.from(str).slice(...)` dan `safeUnicode()` (jangan `.slice()` langsung pada string JS) untuk memotong teks yang mengandung huruf Bold/Italic Unicode atau emoji agar tidak menghasilkan lone UTF-16 surrogate (`Empty or invalid json` di Supabase).
