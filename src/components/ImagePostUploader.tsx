@@ -18,6 +18,7 @@ import {
   Send,
   Sparkles,
   Trash2,
+  UploadCloud,
   X,
 } from "lucide-react";
 import { splitIntoThreadChunks } from "@/lib/threads-utils";
@@ -77,8 +78,11 @@ function createEmptyDraft(offsetDays = 0): ImageDraft {
 }
 
 export function ImagePostUploader() {
+  const topFileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const [drafts, setDrafts] = useState<ImageDraft[]>(() => [createEmptyDraft(0)]);
+  const [topDragging, setTopDragging] = useState(false);
+  const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [calendarRefresh, setCalendarRefresh] = useState(0);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -227,6 +231,71 @@ export function ImagePostUploader() {
       ...d,
       slides: [...d.slides, ...newSlides],
     }));
+  }
+
+  function handleTopDropFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setBanner(null);
+
+    const files = Array.from(fileList).slice(0, MAX_SLIDES);
+    const newDraft = createEmptyDraft(drafts.length);
+    const newSlides: SlideItem[] = [];
+    const pendingUploads: Array<{ slideId: string; file: File }> = [];
+
+    for (const file of files) {
+      const slideId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const previewUrl = URL.createObjectURL(file);
+      if (!file.type.startsWith("image/")) {
+        newSlides.push({
+          slideId,
+          previewUrl,
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          uploading: false,
+          error: "Format harus gambar (JPG/PNG/WebP).",
+        });
+        continue;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        newSlides.push({
+          slideId,
+          previewUrl,
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          uploading: false,
+          error: "Ukuran maksimal 10 MB per gambar.",
+        });
+        continue;
+      }
+      newSlides.push({
+        slideId,
+        previewUrl,
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        uploading: true,
+      });
+      pendingUploads.push({ slideId, file });
+    }
+
+    if (newSlides.length === 0) return;
+    newDraft.slides = newSlides;
+
+    // Jika kartu pertama masih kosong total, isi kartu pertama alih-alih menambah kartu kosong di atasnya
+    setDrafts((prev) => {
+      if (prev.length === 1 && prev[0].slides.length === 0 && !prev[0].caption.trim()) {
+        return [{ ...newDraft, localId: prev[0].localId, scheduledLocal: prev[0].scheduledLocal }];
+      }
+      return [...prev, newDraft];
+    });
+
+    const targetLocalId =
+      drafts.length === 1 && drafts[0].slides.length === 0 && !drafts[0].caption.trim()
+        ? drafts[0].localId
+        : newDraft.localId;
+
+    pendingUploads.forEach(({ slideId, file }) => {
+      void uploadSingleSlide(targetLocalId, slideId, file);
+    });
   }
 
   function removeSlide(localId: string, slideId: string) {
@@ -408,6 +477,47 @@ export function ImagePostUploader() {
         </div>
       )}
 
+      {/* Drag & Drop Multi-Image Zone (Otomatis buat Post baru) */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setTopDragging(true);
+        }}
+        onDragLeave={() => setTopDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setTopDragging(false);
+          handleTopDropFiles(e.dataTransfer.files);
+        }}
+        onClick={() => topFileInputRef.current?.click()}
+        className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-7 text-center transition ${
+          topDragging
+            ? "border-indigo-500 bg-indigo-50/70"
+            : "border-slate-300 bg-white hover:border-indigo-400 hover:bg-slate-50/60"
+        }`}
+      >
+        <input
+          ref={topFileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            handleTopDropFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+          <UploadCloud className="h-5 w-5" />
+        </div>
+        <p className="text-sm font-semibold text-slate-800">
+          Drag &amp; drop gambar ke sini untuk membuat Post baru, atau klik untuk memilih file
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          1 gambar = Single Image • 2–{MAX_SLIDES} gambar = Carousel • JPG/PNG/WebP maks 10 MB/gambar
+        </p>
+      </div>
+
       {/* Parallel Cards Grid */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {drafts.map((draft, idx) => {
@@ -475,8 +585,24 @@ export function ImagePostUploader() {
               )}
 
               <div className="space-y-4">
-                {/* Multi-Slide Uploader */}
-                <div>
+                {/* Multi-Slide Uploader (Support Drag & Drop langsung ke kartu) */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragOverCardId !== draft.localId) setDragOverCardId(draft.localId);
+                  }}
+                  onDragLeave={(e) => {
+                    e.stopPropagation();
+                    if (dragOverCardId === draft.localId) setDragOverCardId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverCardId(null);
+                    handleAddFiles(draft.localId, e.dataTransfer.files);
+                  }}
+                >
                   <div className="mb-2 flex items-center justify-between">
                     <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Gambar / Slide Carousel ({draft.slides.length}/{MAX_SLIDES})
@@ -500,10 +626,16 @@ export function ImagePostUploader() {
                   </div>
 
                   {draft.slides.length === 0 ? (
-                    <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-8 text-center transition hover:border-indigo-400 hover:bg-indigo-50/30">
+                    <label
+                      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition ${
+                        dragOverCardId === draft.localId
+                          ? "border-indigo-500 bg-indigo-50/70"
+                          : "border-slate-300 bg-slate-50/70 hover:border-indigo-400 hover:bg-indigo-50/30"
+                      }`}
+                    >
                       <ImagePlus className="mb-2 h-7 w-7 text-slate-400" />
                       <span className="text-sm font-medium text-slate-700">
-                        Klik untuk pilih 1 atau beberapa gambar sekaligus
+                        Drag &amp; drop atau klik untuk pilih 1 atau beberapa gambar
                       </span>
                       <span className="mt-1 text-xs text-slate-400">
                         JPG, PNG, atau WebP • Maks 10 MB/gambar • Hingga {MAX_SLIDES} slide
@@ -520,7 +652,11 @@ export function ImagePostUploader() {
                       />
                     </label>
                   ) : (
-                    <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                    <div
+                      className={`grid grid-cols-3 gap-2.5 rounded-xl p-1 transition sm:grid-cols-4 ${
+                        dragOverCardId === draft.localId ? "bg-indigo-50/70 ring-2 ring-indigo-400" : ""
+                      }`}
+                    >
                       {draft.slides.map((slide, sIdx) => (
                         <div
                           key={slide.slideId}
