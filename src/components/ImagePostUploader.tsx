@@ -14,7 +14,6 @@ import {
   ImagePlus,
   Loader2,
   MessageSquareText,
-  Plus,
   Send,
   Sparkles,
   Trash2,
@@ -80,7 +79,7 @@ function createEmptyDraft(offsetDays = 0): ImageDraft {
 export function ImagePostUploader() {
   const topFileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
-  const [drafts, setDrafts] = useState<ImageDraft[]>(() => [createEmptyDraft(0)]);
+  const [drafts, setDrafts] = useState<ImageDraft[]>([]);
   const [topDragging, setTopDragging] = useState(false);
   const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -91,16 +90,11 @@ export function ImagePostUploader() {
     setDrafts((prev) => prev.map((d) => (d.localId === localId ? updater(d) : d)));
   }
 
-  function addDraft() {
-    setDrafts((prev) => [...prev, createEmptyDraft(prev.length)]);
-  }
-
   function removeDraft(localId: string) {
     setDrafts((prev) => {
       const target = prev.find((d) => d.localId === localId);
       target?.slides.forEach((s) => URL.revokeObjectURL(s.previewUrl));
-      const next = prev.filter((d) => d.localId !== localId);
-      return next.length > 0 ? next : [createEmptyDraft(0)];
+      return prev.filter((d) => d.localId !== localId);
     });
   }
 
@@ -280,21 +274,10 @@ export function ImagePostUploader() {
     if (newSlides.length === 0) return;
     newDraft.slides = newSlides;
 
-    // Jika kartu pertama masih kosong total, isi kartu pertama alih-alih menambah kartu kosong di atasnya
-    setDrafts((prev) => {
-      if (prev.length === 1 && prev[0].slides.length === 0 && !prev[0].caption.trim()) {
-        return [{ ...newDraft, localId: prev[0].localId, scheduledLocal: prev[0].scheduledLocal }];
-      }
-      return [...prev, newDraft];
-    });
-
-    const targetLocalId =
-      drafts.length === 1 && drafts[0].slides.length === 0 && !drafts[0].caption.trim()
-        ? drafts[0].localId
-        : newDraft.localId;
+    setDrafts((prev) => [...prev, newDraft]);
 
     pendingUploads.forEach(({ slideId, file }) => {
-      void uploadSingleSlide(targetLocalId, slideId, file);
+      void uploadSingleSlide(newDraft.localId, slideId, file);
     });
   }
 
@@ -393,7 +376,7 @@ export function ImagePostUploader() {
       if (!res.ok) throw new Error(data.error || "Gagal menjadwalkan konten gambar.");
 
       drafts.forEach((d) => d.slides.forEach((s) => URL.revokeObjectURL(s.previewUrl)));
-      setDrafts([createEmptyDraft(0)]);
+      setDrafts([]);
       setCalendarRefresh((n) => n + 1);
       setBanner({
         type: "success",
@@ -424,15 +407,6 @@ export function ImagePostUploader() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={addDraft}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Plus className="h-4 w-4" />
-            Tambah Post
-          </button>
-
           {drafts.length > 1 && (
             <button
               type="button"
@@ -519,6 +493,7 @@ export function ImagePostUploader() {
       </div>
 
       {/* Parallel Cards Grid */}
+      {drafts.length > 0 && (
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {drafts.map((draft, idx) => {
           const threadsSource = draft.threadsOverride.trim() || draft.caption.trim();
@@ -605,12 +580,12 @@ export function ImagePostUploader() {
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Gambar / Slide Carousel ({draft.slides.length}/{MAX_SLIDES})
+                      Slide ({draft.slides.length}/{MAX_SLIDES})
                     </label>
-                    {draft.slides.length < MAX_SLIDES && (
+                    {draft.slides.length > 0 && draft.slides.length < MAX_SLIDES && (
                       <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
                         <ImagePlus className="h-3.5 w-3.5" />
-                        Tambah Gambar
+                        Tambah Slide
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
@@ -627,18 +602,15 @@ export function ImagePostUploader() {
 
                   {draft.slides.length === 0 ? (
                     <label
-                      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition ${
+                      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition ${
                         dragOverCardId === draft.localId
                           ? "border-indigo-500 bg-indigo-50/70"
                           : "border-slate-300 bg-slate-50/70 hover:border-indigo-400 hover:bg-indigo-50/30"
                       }`}
                     >
-                      <ImagePlus className="mb-2 h-7 w-7 text-slate-400" />
-                      <span className="text-sm font-medium text-slate-700">
-                        Drag &amp; drop atau klik untuk pilih 1 atau beberapa gambar
-                      </span>
-                      <span className="mt-1 text-xs text-slate-400">
-                        JPG, PNG, atau WebP • Maks 10 MB/gambar • Hingga {MAX_SLIDES} slide
+                      <ImagePlus className="mb-1.5 h-6 w-6 text-slate-400" />
+                      <span className="text-xs font-medium text-slate-700">
+                        Drag &amp; drop atau klik untuk pilih gambar
                       </span>
                       <input
                         type="file"
@@ -887,6 +859,7 @@ export function ImagePostUploader() {
           );
         })}
       </div>
+      )}
 
       {/* Kalender Image & Carousel Inline (Drag & Drop) */}
       <div className="border-t border-slate-200 pt-6">
