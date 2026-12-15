@@ -581,7 +581,11 @@ export function CalendarView({ mode = "all", refreshKey = 0 }: CalendarViewProps
                         : "bg-indigo-100 text-indigo-800"
                     }`}
                   >
-                    {getPlatformLabel(job.platform, selectedPost.post_type)}: {job.status}
+                    {getPlatformLabel(job.platform, selectedPost.post_type)}
+                    {job.platform === "instagram" && job.ig_trial_strategy
+                      ? ` (Trial: ${job.ig_trial_strategy === "SS_PERFORMANCE" ? "Auto" : "Manual"})`
+                      : ""}
+                    : {job.status}
                   </span>
                 ))}
               </div>

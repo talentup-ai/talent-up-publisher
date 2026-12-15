@@ -51,6 +51,7 @@ ALTER TABLE posts ADD COLUMN IF NOT EXISTS post_type TEXT NOT NULL DEFAULT 'vide
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS article_draft JSONB;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS canonical_article_url TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS media_items JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE platform_jobs ADD COLUMN IF NOT EXISTS ig_trial_strategy TEXT;
 
 -- 4. Job publikasi per platform untuk setiap video
 CREATE TABLE IF NOT EXISTS platform_jobs (
@@ -61,6 +62,7 @@ CREATE TABLE IF NOT EXISTS platform_jobs (
   custom_title TEXT,
   custom_caption TEXT,
   ig_collab_username TEXT,
+  ig_trial_strategy TEXT CHECK (ig_trial_strategy IN ('MANUAL', 'SS_PERFORMANCE')),
   scheduled_at TIMESTAMPTZ NOT NULL,
   external_id TEXT,
   external_url TEXT,
@@ -91,6 +93,10 @@ BEGIN
   ALTER TABLE platform_jobs
     ADD CONSTRAINT platform_jobs_platform_check
     CHECK (platform IN ('instagram', 'facebook', 'youtube', 'linkedin', 'tiktok', 'threads', 'portfolio_article'));
+  ALTER TABLE platform_jobs DROP CONSTRAINT IF EXISTS platform_jobs_ig_trial_strategy_check;
+  ALTER TABLE platform_jobs
+    ADD CONSTRAINT platform_jobs_ig_trial_strategy_check
+    CHECK (ig_trial_strategy IN ('MANUAL', 'SS_PERFORMANCE'));
   ALTER TABLE oauth_tokens DROP CONSTRAINT IF EXISTS oauth_tokens_provider_check;
   ALTER TABLE oauth_tokens
     ADD CONSTRAINT oauth_tokens_provider_check

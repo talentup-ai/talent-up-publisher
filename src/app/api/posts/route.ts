@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import type { ArticleDraft, MediaItem, Platform, PostType } from "@/lib/types";
+import type { ArticleDraft, IgTrialStrategy, MediaItem, Platform, PostType } from "@/lib/types";
 import { ALL_PLATFORMS } from "@/lib/types";
 
 /** Hapus lone surrogate UTF-16 agar tidak pernah menyebabkan "Empty or invalid json" di Supabase */
@@ -38,6 +38,7 @@ interface BatchPostInput {
         customTitle?: string;
         customCaption?: string;
         igCollabUsername?: string;
+        igTrialStrategy?: IgTrialStrategy | null;
       }
     >
   >;
@@ -143,6 +144,13 @@ export async function POST(request: Request) {
 
       const jobsToInsert = validPlatforms.map((platform) => {
         const ov = item.overrides?.[platform];
+        const rawTrial = ov?.igTrialStrategy;
+        const igTrialStrategy: IgTrialStrategy | null =
+          postType === "video" &&
+          platform === "instagram" &&
+          (rawTrial === "MANUAL" || rawTrial === "SS_PERFORMANCE")
+            ? rawTrial
+            : null;
         return {
           post_id: post.id,
           platform,
@@ -150,7 +158,8 @@ export async function POST(request: Request) {
           custom_title: safeUnicode(ov?.customTitle).trim() || null,
           custom_caption: safeUnicode(ov?.customCaption).trim() || null,
           ig_collab_username:
-            platform === "instagram" ? ov?.igCollabUsername?.trim() || null : null,
+            platform === "instagram" && !igTrialStrategy ? ov?.igCollabUsername?.trim() || null : null,
+          ig_trial_strategy: igTrialStrategy,
           scheduled_at: new Date(item.scheduledAt).toISOString(),
         };
       });

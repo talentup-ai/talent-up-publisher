@@ -310,6 +310,11 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
     );
   }
 
+  const trialStrategy =
+    input.job.ig_trial_strategy === "MANUAL" || input.job.ig_trial_strategy === "SS_PERFORMANCE"
+      ? input.job.ig_trial_strategy
+      : null;
+
   const collabRaw = (input.job.ig_collab_username ?? input.settings.default_ig_collab ?? "").trim();
   const collabHandle = collabRaw.replace(/^@/, "");
 
@@ -317,12 +322,16 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
     media_type: "REELS",
     video_url: input.post.video_url,
     caption: input.caption,
-    share_to_feed: "true",
     access_token: userAccessToken,
   });
 
-  if (collabHandle) {
-    createParams.set("collaborators", JSON.stringify([collabHandle]));
+  if (trialStrategy) {
+    createParams.set("trial_params", JSON.stringify({ graduation_strategy: trialStrategy }));
+  } else {
+    createParams.set("share_to_feed", "true");
+    if (collabHandle) {
+      createParams.set("collaborators", JSON.stringify([collabHandle]));
+    }
   }
 
   let creationId = input.job.external_id?.trim() || "";
@@ -350,10 +359,17 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
       method: "POST",
       body: createParams,
     });
-    const createData = (await createRes.json()) as { id?: string; error?: { message?: string } };
+    const createData = (await createRes.json()) as {
+      id?: string;
+      error?: { message?: string; error_subcode?: number };
+    };
     if (!createRes.ok || !createData.id) {
+      const subcodeHint =
+        createData.error?.error_subcode === 2207078
+          ? " (Kuota harian Trial Reels dari Instagram sudah habis — coba matikan mode Trial Reel atau coba lagi besok.)"
+          : "";
       throw new Error(
-        `Instagram create container gagal: ${createData.error?.message || createRes.statusText}`
+        `Instagram create container gagal: ${createData.error?.message || createRes.statusText}${subcodeHint}`
       );
     }
     creationId = createData.id;

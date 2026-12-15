@@ -43,6 +43,7 @@ export type JobStatus =
 export type TikTokMode = "DRAFT_INBOX" | "DIRECT_POST";
 export type YouTubePrivacy = "public" | "private" | "unlisted";
 export type LinkedInTargetType = "person" | "organization";
+export type IgTrialStrategy = "MANUAL" | "SS_PERFORMANCE";
 
 export interface AppSettings {
   id: number;
@@ -89,6 +90,7 @@ export interface PlatformJobRow {
   custom_title: string | null;
   custom_caption: string | null;
   ig_collab_username: string | null;
+  ig_trial_strategy?: IgTrialStrategy | null;
   scheduled_at: string;
   external_id: string | null;
   external_url: string | null;

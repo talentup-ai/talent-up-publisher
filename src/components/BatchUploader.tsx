@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Clock,
   FileText,
+  FlaskConical,
   Loader2,
   Send,
   SlidersHorizontal,
@@ -17,7 +18,7 @@ import {
   Users,
   AlertCircle,
 } from "lucide-react";
-import type { ArticleDraft, Platform } from "@/lib/types";
+import type { ArticleDraft, IgTrialStrategy, Platform } from "@/lib/types";
 import { ALL_PLATFORMS, PLATFORM_LABELS } from "@/lib/types";
 import { CalendarView } from "@/components/CalendarView";
 import { applyFormatToTextarea, TextFormatToolbar } from "@/components/TextFormatToolbar";
@@ -38,6 +39,7 @@ interface VideoDraft {
   scheduledLocal: string; // YYYY-MM-DDTHH:mm (local browser time / WIB)
   platforms: Platform[];
   igCollabUsername: string;
+  igTrialStrategy: IgTrialStrategy | null;
   showOverrides: boolean;
   articleDraft?: ArticleDraft | null;
   generatingArticle?: boolean;
@@ -184,6 +186,7 @@ export function BatchUploader() {
       scheduledLocal: defaultScheduleDate(startIndex + idx),
       platforms: [...ALL_PLATFORMS],
       igCollabUsername: defaultIgCollab,
+      igTrialStrategy: null,
       showOverrides: false,
       overrides: {},
     }));
@@ -290,7 +293,8 @@ export function BatchUploader() {
             ...d.overrides,
             instagram: {
               ...d.overrides.instagram,
-              igCollabUsername: d.igCollabUsername,
+              igCollabUsername: d.igTrialStrategy ? "" : d.igCollabUsername,
+              igTrialStrategy: d.igTrialStrategy,
             },
           },
         })),
@@ -564,25 +568,89 @@ export function BatchUploader() {
                   </div>
                 </div>
 
-                {/* IG Collab Quick Input */}
+                {/* IG Trial Reel & Collab */}
                 {draft.platforms.includes("instagram") && (
-                  <div>
-                    <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      <Users className="h-3.5 w-3.5" />
-                      IG Collab (opsional)
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.igCollabUsername}
-                      onChange={(e) =>
-                        updateDraft(draft.localId, (d) => ({
-                          ...d,
-                          igCollabUsername: e.target.value,
-                        }))
-                      }
-                      placeholder="username_ig_pribadi (tanpa @)"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                    />
+                  <div className="space-y-3">
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
+                      <label className="flex cursor-pointer items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                          <FlaskConical className="h-3.5 w-3.5 text-indigo-600" />
+                          Trial Reel (tayang ke non-follower dulu)
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={draft.igTrialStrategy !== null}
+                          onChange={(e) =>
+                            updateDraft(draft.localId, (d) => ({
+                              ...d,
+                              igTrialStrategy: e.target.checked ? "SS_PERFORMANCE" : null,
+                            }))
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                      </label>
+
+                      {draft.igTrialStrategy !== null && (
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDraft(draft.localId, (d) => ({
+                                ...d,
+                                igTrialStrategy: "SS_PERFORMANCE",
+                              }))
+                            }
+                            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                              draft.igTrialStrategy === "SS_PERFORMANCE"
+                                ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                            }`}
+                          >
+                            Auto Graduate (jika performa bagus)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDraft(draft.localId, (d) => ({
+                                ...d,
+                                igTrialStrategy: "MANUAL",
+                              }))
+                            }
+                            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                              draft.igTrialStrategy === "MANUAL"
+                                ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                            }`}
+                          >
+                            Manual (bagikan sendiri di IG)
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        <Users className="h-3.5 w-3.5" />
+                        IG Collab (opsional)
+                      </label>
+                      <input
+                        type="text"
+                        disabled={draft.igTrialStrategy !== null}
+                        value={draft.igCollabUsername}
+                        onChange={(e) =>
+                          updateDraft(draft.localId, (d) => ({
+                            ...d,
+                            igCollabUsername: e.target.value,
+                          }))
+                        }
+                        placeholder={
+                          draft.igTrialStrategy !== null
+                            ? "Dinonaktifkan saat mode Trial Reel aktif"
+                            : "username_ig_pribadi (tanpa @)"
+                        }
+                        className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                      />
+                    </div>
                   </div>
                 )}
 

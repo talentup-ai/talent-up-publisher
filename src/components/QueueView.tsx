@@ -247,6 +247,12 @@ export function QueueView() {
                           </span>
                         </div>
 
+                        {job.platform === "instagram" && job.ig_trial_strategy && (
+                          <span className="mt-1 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                            Trial Reel ({job.ig_trial_strategy === "SS_PERFORMANCE" ? "Auto" : "Manual"})
+                          </span>
+                        )}
+
                         {job.platform === "instagram" && job.ig_collab_username && (
                           <p className="mt-1 text-[11px] text-slate-500">
                             Collab: @{job.ig_collab_username}
