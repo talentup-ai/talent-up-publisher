@@ -1,5 +1,6 @@
 export type Platform =
   | "instagram"
+  | "instagram_trial"
   | "facebook"
   | "youtube"
   | "linkedin"
@@ -148,6 +149,7 @@ export interface PublishResult {
 
 export const ALL_PLATFORMS: Platform[] = [
   "instagram",
+  "instagram_trial",
   "facebook",
   "youtube",
   "linkedin",
@@ -168,6 +170,7 @@ export const IMAGE_PLATFORMS: Platform[] = [
 
 export const PLATFORM_LABELS: Record<Platform, string> = {
   instagram: "Instagram Reels",
+  instagram_trial: "IG Trial Reels",
   facebook: "Facebook Reels",
   youtube: "YouTube Shorts",
   linkedin: "LinkedIn",

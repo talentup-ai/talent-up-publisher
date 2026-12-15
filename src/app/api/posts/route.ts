@@ -146,9 +146,13 @@ export async function POST(request: Request) {
         const ov = item.overrides?.[platform];
         const rawTrial = ov?.igTrialStrategy;
         const igTrialStrategy: IgTrialStrategy | null =
-          postType === "video" &&
-          platform === "instagram" &&
-          (rawTrial === "MANUAL" || rawTrial === "SS_PERFORMANCE")
+          postType === "video" && platform === "instagram_trial"
+            ? rawTrial === "MANUAL"
+              ? "MANUAL"
+              : "SS_PERFORMANCE"
+            : postType === "video" &&
+              platform === "instagram" &&
+              (rawTrial === "MANUAL" || rawTrial === "SS_PERFORMANCE")
             ? rawTrial
             : null;
         return {

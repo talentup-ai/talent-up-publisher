@@ -111,6 +111,12 @@ export async function executePlatformJob(
           ? await publishInstagramImageOrCarousel(input)
           : await publishInstagramReel(input);
         break;
+      case "instagram_trial":
+        if (isImagePost) {
+          throw new Error("Instagram Trial Reels hanya mendukung konten video Reels.");
+        }
+        result = await publishInstagramReel(input);
+        break;
       case "facebook":
         result = isImagePost
           ? await publishFacebookPhotoOrMulti(input)

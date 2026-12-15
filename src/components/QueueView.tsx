@@ -247,9 +247,10 @@ export function QueueView() {
                           </span>
                         </div>
 
-                        {job.platform === "instagram" && job.ig_trial_strategy && (
+                        {(job.platform === "instagram_trial" ||
+                          (job.platform === "instagram" && job.ig_trial_strategy)) && (
                           <span className="mt-1 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                            Trial Reel ({job.ig_trial_strategy === "SS_PERFORMANCE" ? "Auto" : "Manual"})
+                            Trial Reel ({job.ig_trial_strategy === "MANUAL" ? "Manual" : "Auto"})
                           </span>
                         )}
 

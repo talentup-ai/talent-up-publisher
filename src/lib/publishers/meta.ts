@@ -310,10 +310,14 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
     );
   }
 
-  const trialStrategy =
-    input.job.ig_trial_strategy === "MANUAL" || input.job.ig_trial_strategy === "SS_PERFORMANCE"
-      ? input.job.ig_trial_strategy
-      : null;
+  const isTrialPlatform = input.job.platform === "instagram_trial";
+  const trialStrategy = isTrialPlatform
+    ? input.job.ig_trial_strategy === "MANUAL"
+      ? "MANUAL"
+      : "SS_PERFORMANCE"
+    : input.job.ig_trial_strategy === "MANUAL" || input.job.ig_trial_strategy === "SS_PERFORMANCE"
+    ? input.job.ig_trial_strategy
+    : null;
 
   const collabRaw = (input.job.ig_collab_username ?? input.settings.default_ig_collab ?? "").trim();
   const collabHandle = collabRaw.replace(/^@/, "");

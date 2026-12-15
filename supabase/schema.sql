@@ -57,7 +57,7 @@ ALTER TABLE platform_jobs ADD COLUMN IF NOT EXISTS ig_trial_strategy TEXT;
 CREATE TABLE IF NOT EXISTS platform_jobs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   post_id UUID NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-  platform TEXT NOT NULL CHECK (platform IN ('instagram', 'facebook', 'youtube', 'linkedin', 'tiktok', 'portfolio_article')),
+  platform TEXT NOT NULL CHECK (platform IN ('instagram', 'instagram_trial', 'facebook', 'youtube', 'linkedin', 'tiktok', 'threads', 'portfolio_article')),
   status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'scheduled_native', 'published', 'sent_to_draft', 'failed')),
   custom_title TEXT,
   custom_caption TEXT,
@@ -92,7 +92,7 @@ BEGIN
   ALTER TABLE platform_jobs DROP CONSTRAINT IF EXISTS platform_jobs_platform_check;
   ALTER TABLE platform_jobs
     ADD CONSTRAINT platform_jobs_platform_check
-    CHECK (platform IN ('instagram', 'facebook', 'youtube', 'linkedin', 'tiktok', 'threads', 'portfolio_article'));
+    CHECK (platform IN ('instagram', 'instagram_trial', 'facebook', 'youtube', 'linkedin', 'tiktok', 'threads', 'portfolio_article'));
   ALTER TABLE platform_jobs DROP CONSTRAINT IF EXISTS platform_jobs_ig_trial_strategy_check;
   ALTER TABLE platform_jobs
     ADD CONSTRAINT platform_jobs_ig_trial_strategy_check
