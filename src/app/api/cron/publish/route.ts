@@ -25,25 +25,41 @@ export async function POST(request: Request) {
       .eq("status", "queued")
       .or(`scheduled_at.lte.${nowIso},platform.eq.youtube,platform.eq.facebook`)
       .order("scheduled_at", { ascending: true })
-      .limit(8);
+      .limit(10);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // Urutkan agar platform sosmed diproses lebih dulu sebelum portfolio_article,
-    // sehingga youtube_url dan social_links langsung terisi saat artikel terbit.
-    const sortedJobs = [...(dueJobs ?? [])].sort((a, b) => {
-      if (a.platform === "portfolio_article" && b.platform !== "portfolio_article") return 1;
-      if (a.platform !== "portfolio_article" && b.platform === "portfolio_article") return -1;
-      return 0;
-    });
+    const jobs = dueJobs ?? [];
+    const socialJobs = jobs.filter((j) => j.platform !== "portfolio_article");
+    const articleJobs = jobs.filter((j) => j.platform === "portfolio_article");
 
-    const results = [];
     const startedAt = Date.now();
-    for (const job of sortedJobs) {
-      // Time-budget guard (25s): cegah 504 timeout Vercel Hobby 60s saat banyak video/platform due bersamaan
-      if (results.length > 0 && Date.now() - startedAt > 25_000) {
+    // Jalankan seluruh job sosial media secara paralel agar semua platform langsung terproses
+    // dalam 1 kali cron run (tidak tertahan berurutan hingga dini hari).
+    const socialOutcomes = await Promise.allSettled(
+      socialJobs.map(async (job) => {
+        const outcome = await executePlatformJob(job.id);
+        return { ...outcome, platform: job.platform };
+      })
+    );
+
+    const results = socialOutcomes.map((res, idx) =>
+      res.status === "fulfilled"
+        ? res.value
+        : {
+            ok: false,
+            jobId: socialJobs[idx].id,
+            status: "failed",
+            platform: socialJobs[idx].platform,
+            error: res.reason instanceof Error ? res.reason.message : "Parallel execution error",
+          }
+    );
+
+    // Jalankan portfolio_article setelah job sosial selesai agar social_links & youtube_url terisi
+    for (const job of articleJobs) {
+      if (Date.now() - startedAt > 45_000) {
         break;
       }
       const outcome = await executePlatformJob(job.id);
