@@ -16,7 +16,7 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 - **Framework:** Next.js 15 (App Router, TypeScript, Tailwind CSS v4).
 - **Database & Storage:** **Supabase** (`supabase/schema.sql`) — menggunakan **Supabase Storage** (bucket publik `videos`, batas maks 50 MB/file, gratis tanpa kartu kredit). **Cloudflare R2 sudah tidak dipakai** (file `src/lib/r2.ts` dipertahankan sebagai adapter ke Supabase Storage agar import tetap konsisten).
 - **Auto-Cleanup:** File media sementara di Supabase Storage (`r2_key` dan seluruh slide di `posts.media_items`) wajib otomatis dihapus lewat `deleteR2Objects()` setelah semua `platform_jobs` untuk post tersebut mencapai status terminal sukses (`published`, `scheduled_native`, `sent_to_draft`).
-- **Cron 24/7:** `.github/workflows/cron-publish.yml` memanggil `POST /api/cron/publish` setiap 15 menit. Endpoint cron memiliki **25s time-budget guard** agar tidak terkena timeout 60s Vercel Hobby.
+- **Cron 24/7:** `.github/workflows/cron-publish.yml` memanggil `POST /api/cron/publish` setiap 15 menit. Job sosial media dijalankan **paralel (`Promise.allSettled`, limit 10 job/batch)** agar semua platform selesai dalam 1 run, diikuti `portfolio_article` (45s time-budget guard agar aman di batas 60s Vercel Hobby).
 
 ---
 
@@ -24,7 +24,7 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 1. **Meta (Instagram & Facebook — `src/lib/publishers/meta.ts`):**
    - Menggunakan Facebook Login for Business (`META_CONFIG_ID`).
    - Callback (`src/app/api/oauth/[provider]/callback/route.ts`) wajib membaca `/me/accounts` DAN fallback ke `debug_token` → `granular_scopes` untuk mengekstrak `fb_page_id` & `ig_user_id`.
-   - **Instagram Reels:** Wajib menyimpan `creation_id` ke `platform_jobs.external_id` sebelum polling agar retry/cron berikutnya tidak upload ulang jika transcoding >35 detik. Mendukung `collaborators` (default `@nugrohoamdal`).
+   - **Instagram Reels (Main Feed & Trial Reels):** Wajib menyimpan `creation_id` ke `platform_jobs.external_id` sebelum polling agar retry/cron berikutnya tidak upload ulang jika transcoding >35 detik. Mendukung **2 cabang terpisah untuk 1 video**: `instagram` (Main Feed + `collaborators` default `@nugrohoamdal`) dan `instagram_trial` (`trial_params` dengan `ig_trial_strategy`: `SS_PERFORMANCE` atau `MANUAL`, tanpa `share_to_feed` dan tanpa `collaborators`).
    - **Ad Account Isolation:** Jangan pernah meminta atau menggunakan scope iklan (`ads_management`/`ads_read`) untuk menjaga keamanan akun iklan Meta user.
 2. **LinkedIn (`src/lib/publishers/linkedin.ts`):**
    - Gunakan header `LinkedIn-Version: 202602` (jangan downgrade ke `202502` yang sudah inactive).
