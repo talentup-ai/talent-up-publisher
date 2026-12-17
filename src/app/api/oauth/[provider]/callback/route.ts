@@ -183,48 +183,6 @@ export async function GET(
         break;
       }
 
-      case "youtube": {
-        const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            code,
-            client_id: process.env.GOOGLE_CLIENT_ID!,
-            client_secret: process.env.GOOGLE_CLIENT_SECRET!,
-            redirect_uri: redirectUri,
-            grant_type: "authorization_code",
-          }),
-        });
-        const tokenData = (await tokenRes.json()) as {
-          access_token?: string;
-          refresh_token?: string;
-          expires_in?: number;
-          error_description?: string;
-        };
-        if (!tokenRes.ok || !tokenData.access_token) {
-          throw new Error(tokenData.error_description || "Gagal tukar code Google/YouTube.");
-        }
-
-        const chRes = await fetch(
-          "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
-          { headers: { Authorization: `Bearer ${tokenData.access_token}` } }
-        );
-        const chData = (await chRes.json()) as {
-          items?: Array<{ id: string; snippet?: { title?: string } }>;
-        };
-        const channel = chData.items?.[0];
-
-        await saveOAuthToken({
-          provider: "youtube",
-          accessToken: tokenData.access_token,
-          refreshToken: tokenData.refresh_token ?? null,
-          expiresAt: new Date(Date.now() + (tokenData.expires_in ?? 3600) * 1000).toISOString(),
-          accountName: channel?.snippet?.title || "YouTube Channel",
-          metadata: { yt_channel_id: channel?.id ?? "" },
-        });
-        break;
-      }
-
       case "linkedin": {
         const tokenRes = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
           method: "POST",

@@ -54,27 +54,6 @@ export async function GET(
       break;
     }
 
-    case "youtube": {
-      const clientId = process.env.GOOGLE_CLIENT_ID;
-      if (!clientId) {
-        return NextResponse.redirect(
-          `${appUrl}/settings?error=${encodeURIComponent("GOOGLE_CLIENT_ID belum diisi di .env")}`
-        );
-      }
-      const params = new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        state,
-        response_type: "code",
-        access_type: "offline",
-        prompt: "consent",
-        scope:
-          "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly",
-      });
-      authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-      break;
-    }
-
     case "linkedin": {
       const clientId = process.env.LINKEDIN_CLIENT_ID;
       if (!clientId) {

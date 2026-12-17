@@ -17,13 +17,13 @@ export async function POST(request: Request) {
     const sb = getSupabaseAdmin();
     const nowIso = new Date().toISOString();
 
-    // Ambil job yang sudah waktunya tayang (scheduled_at <= now)
-    // ATAU job YouTube/Facebook yang masih queued agar segera di-native-schedule ke platform aslinya!
+    // Ambil hanya job yang sudah waktunya tayang (scheduled_at <= now) agar jadwal masa depan
+    // tidak memenuhi kuota 10 job/batch dan jadwal tetap bisa digeser di Kalender sebelum tayang.
     const { data: dueJobs, error } = await sb
       .from("platform_jobs")
       .select("id, platform, scheduled_at")
       .eq("status", "queued")
-      .or(`scheduled_at.lte.${nowIso},platform.eq.youtube,platform.eq.facebook`)
+      .lte("scheduled_at", nowIso)
       .order("scheduled_at", { ascending: true })
       .limit(10);
 
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
           }
     );
 
-    // Jalankan portfolio_article setelah job sosial selesai agar social_links & youtube_url terisi
+    // Jalankan portfolio_article setelah job sosial selesai agar social_links terisi
     for (const job of articleJobs) {
       if (Date.now() - startedAt > 45_000) {
         break;

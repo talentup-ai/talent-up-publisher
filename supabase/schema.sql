@@ -20,7 +20,7 @@ INSERT INTO app_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 -- 2. Penyimpanan OAuth token terenkripsi (AES-256-GCM)
 CREATE TABLE IF NOT EXISTS oauth_tokens (
-  provider TEXT PRIMARY KEY CHECK (provider IN ('meta', 'youtube', 'linkedin', 'tiktok', 'threads')),
+  provider TEXT PRIMARY KEY CHECK (provider IN ('meta', 'linkedin', 'tiktok', 'threads')),
   access_token_enc TEXT NOT NULL,
   refresh_token_enc TEXT,
   expires_at TIMESTAMPTZ,
@@ -57,7 +57,7 @@ ALTER TABLE platform_jobs ADD COLUMN IF NOT EXISTS ig_trial_strategy TEXT;
 CREATE TABLE IF NOT EXISTS platform_jobs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   post_id UUID NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-  platform TEXT NOT NULL CHECK (platform IN ('instagram', 'instagram_trial', 'facebook', 'youtube', 'linkedin', 'tiktok', 'threads', 'portfolio_article')),
+  platform TEXT NOT NULL CHECK (platform IN ('instagram', 'instagram_trial', 'facebook', 'linkedin', 'tiktok', 'threads', 'portfolio_article')),
   status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'scheduled_native', 'published', 'sent_to_draft', 'failed')),
   custom_title TEXT,
   custom_caption TEXT,
@@ -92,7 +92,7 @@ BEGIN
   ALTER TABLE platform_jobs DROP CONSTRAINT IF EXISTS platform_jobs_platform_check;
   ALTER TABLE platform_jobs
     ADD CONSTRAINT platform_jobs_platform_check
-    CHECK (platform IN ('instagram', 'instagram_trial', 'facebook', 'youtube', 'linkedin', 'tiktok', 'threads', 'portfolio_article'));
+    CHECK (platform IN ('instagram', 'instagram_trial', 'facebook', 'linkedin', 'tiktok', 'threads', 'portfolio_article'));
   ALTER TABLE platform_jobs DROP CONSTRAINT IF EXISTS platform_jobs_ig_trial_strategy_check;
   ALTER TABLE platform_jobs
     ADD CONSTRAINT platform_jobs_ig_trial_strategy_check
@@ -100,7 +100,7 @@ BEGIN
   ALTER TABLE oauth_tokens DROP CONSTRAINT IF EXISTS oauth_tokens_provider_check;
   ALTER TABLE oauth_tokens
     ADD CONSTRAINT oauth_tokens_provider_check
-    CHECK (provider IN ('meta', 'youtube', 'linkedin', 'tiktok', 'threads'));
+    CHECK (provider IN ('meta', 'linkedin', 'tiktok', 'threads'));
 EXCEPTION WHEN others THEN
   NULL;
 END $$;
@@ -108,6 +108,7 @@ END $$;
 -- 7. Tabel Auto-Reply Komentar & DM (Instagram / Facebook)
 CREATE TABLE IF NOT EXISTS automation_rules (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id UUID REFERENCES posts(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   platform TEXT NOT NULL DEFAULT 'instagram' CHECK (platform IN ('instagram', 'facebook')),
   trigger_type TEXT NOT NULL DEFAULT 'comment' CHECK (trigger_type IN ('comment', 'dm')),
@@ -119,6 +120,8 @@ CREATE TABLE IF NOT EXISTS automation_rules (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE automation_rules ADD COLUMN IF NOT EXISTS post_id UUID REFERENCES posts(id) ON DELETE CASCADE;
 
 CREATE TABLE IF NOT EXISTS automation_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

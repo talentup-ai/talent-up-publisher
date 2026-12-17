@@ -2,7 +2,6 @@ export type Platform =
   | "instagram"
   | "instagram_trial"
   | "facebook"
-  | "youtube"
   | "linkedin"
   | "tiktok"
   | "threads"
@@ -22,7 +21,7 @@ export interface ArticleDraft {
   tags: string[];
 }
 
-export type OAuthProvider = "meta" | "youtube" | "linkedin" | "tiktok" | "threads";
+export type OAuthProvider = "meta" | "linkedin" | "tiktok" | "threads";
 
 export type PostType = "video" | "text" | "image";
 
@@ -42,7 +41,6 @@ export type JobStatus =
   | "failed";
 
 export type TikTokMode = "DRAFT_INBOX" | "DIRECT_POST";
-export type YouTubePrivacy = "public" | "private" | "unlisted";
 export type LinkedInTargetType = "person" | "organization";
 export type IgTrialStrategy = "MANUAL" | "SS_PERFORMANCE";
 
@@ -50,7 +48,6 @@ export interface AppSettings {
   id: number;
   default_ig_collab: string;
   tiktok_mode: TikTokMode;
-  youtube_default_privacy: YouTubePrivacy;
   linkedin_target_type: LinkedInTargetType;
   linkedin_organization_urn: string;
   updated_at: string;
@@ -107,6 +104,7 @@ export interface PostWithJobs extends PostRow {
 
 export interface AutomationRule {
   id: string;
+  post_id?: string | null;
   name: string;
   platform: "instagram" | "facebook";
   trigger_type: "comment" | "dm";
@@ -151,7 +149,6 @@ export const ALL_PLATFORMS: Platform[] = [
   "instagram",
   "instagram_trial",
   "facebook",
-  "youtube",
   "linkedin",
   "tiktok",
   "threads",
@@ -172,7 +169,6 @@ export const PLATFORM_LABELS: Record<Platform, string> = {
   instagram: "Instagram Reels",
   instagram_trial: "IG Trial Reels",
   facebook: "Facebook Reels",
-  youtube: "YouTube Shorts",
   linkedin: "LinkedIn",
   tiktok: "TikTok",
   threads: "Threads",

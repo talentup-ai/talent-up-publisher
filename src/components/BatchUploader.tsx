@@ -801,33 +801,6 @@ export function BatchUploader() {
 
                   {draft.showOverrides && (
                     <div className="mt-3 space-y-3 rounded-xl bg-slate-50 p-3">
-                      {draft.platforms.includes("youtube") && (
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-slate-700">
-                            Judul Khusus YouTube Shorts (maks 100 karakter)
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={100}
-                            value={draft.overrides.youtube?.customTitle ?? ""}
-                            onChange={(e) =>
-                              updateDraft(draft.localId, (d) => ({
-                                ...d,
-                                overrides: {
-                                  ...d.overrides,
-                                  youtube: {
-                                    ...d.overrides.youtube,
-                                    customTitle: e.target.value,
-                                  },
-                                },
-                              }))
-                            }
-                            placeholder="Kosongkan untuk pakai baris pertama caption"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                          />
-                        </div>
-                      )}
-
                       {draft.platforms
                         .filter((p) => p !== "portfolio_article")
                         .map((platform) => (

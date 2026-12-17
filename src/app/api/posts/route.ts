@@ -31,6 +31,12 @@ interface BatchPostInput {
   scheduledAt: string;
   platforms: Platform[];
   articleDraft?: ArticleDraft | null;
+  autoReply?: {
+    enabled?: boolean;
+    keywords?: string;
+    replyCommentText?: string;
+    dmText?: string;
+  };
   overrides?: Partial<
     Record<
       Platform,
@@ -108,6 +114,18 @@ export async function POST(request: Request) {
         );
       }
 
+      const autoReplyEnabled = Boolean(item.autoReply?.enabled) && validPlatforms.includes("instagram");
+      const autoReplyComment = safeUnicode(item.autoReply?.replyCommentText).trim();
+      const autoReplyDm = safeUnicode(item.autoReply?.dmText).trim();
+      if (autoReplyEnabled && !autoReplyComment && !autoReplyDm) {
+        return NextResponse.json(
+          {
+            error: `Auto-Reply Komentar IG aktif pada "${item.fileName || "postingan"}", isi minimal Balasan Komentar atau Pesan DM.`,
+          },
+          { status: 400 }
+        );
+      }
+
       const cleanCaption = safeUnicode(item.globalCaption ?? "");
       const cleanFileName = safeUnicode(item.fileName);
       const firstMedia = cleanMediaItems[0];
@@ -174,6 +192,34 @@ export async function POST(request: Request) {
           { error: `Gagal membuat antrean platform: ${jobsErr.message}` },
           { status: 500 }
         );
+      }
+
+      if (autoReplyEnabled) {
+        const keywords = safeUnicode(item.autoReply?.keywords)
+          .split(",")
+          .map((k) => k.trim().toLowerCase())
+          .filter(Boolean);
+        const ruleName = `Auto-Reply: ${safeSlice(cleanFileName || firstMedia?.fileName || "Carousel", 60)}`;
+        const baseRule = {
+          name: ruleName,
+          platform: "instagram" as const,
+          trigger_type: "comment" as const,
+          keywords,
+          reply_comment_text: autoReplyComment,
+          dm_text: autoReplyDm,
+          is_active: true,
+        };
+        const { error: ruleErr } = await sb
+          .from("automation_rules")
+          .insert({ ...baseRule, post_id: post.id });
+        if (ruleErr && ruleErr.message.includes("post_id")) {
+          await sb.from("automation_rules").insert(baseRule);
+        } else if (ruleErr) {
+          return NextResponse.json(
+            { error: `Post tersimpan, tapi gagal membuat aturan Auto-Reply: ${ruleErr.message}` },
+            { status: 500 }
+          );
+        }
       }
 
       createdPostIds.push(post.id);

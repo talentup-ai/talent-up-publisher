@@ -16,7 +16,6 @@ import type {
   LinkedInTargetType,
   OAuthProvider,
   TikTokMode,
-  YouTubePrivacy,
 } from "@/lib/types";
 
 interface ConnectionItem {
@@ -33,7 +32,6 @@ interface ConnectionItem {
 
 interface EnvConfigured {
   meta: boolean;
-  youtube: boolean;
   linkedin: boolean;
   tiktok: boolean;
   threads?: boolean;
@@ -53,12 +51,6 @@ const PROVIDERS: Array<{
     title: "Meta (Instagram Reels + Collab & Facebook Reels)",
     subtitle: "Hubungkan Facebook Page yang terhubung dengan akun IG Business/Creator Talent Up.",
     envHint: "META_APP_ID & META_APP_SECRET",
-  },
-  {
-    id: "youtube",
-    title: "YouTube Shorts (Google OAuth)",
-    subtitle: "Mendukung native scheduling langsung ke YouTube Studio.",
-    envHint: "GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET",
   },
   {
     id: "linkedin",
@@ -87,7 +79,6 @@ export function SettingsView() {
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
   const [envConfigured, setEnvConfigured] = useState<EnvConfigured>({
     meta: false,
-    youtube: false,
     linkedin: false,
     tiktok: false,
     r2: false,
@@ -95,7 +86,6 @@ export function SettingsView() {
 
   const [defaultIgCollab, setDefaultIgCollab] = useState("");
   const [tiktokMode, setTiktokMode] = useState<TikTokMode>("DRAFT_INBOX");
-  const [youtubePrivacy, setYoutubePrivacy] = useState<YouTubePrivacy>("public");
   const [linkedinTarget, setLinkedinTarget] = useState<LinkedInTargetType>("person");
   const [linkedinOrgUrn, setLinkedinOrgUrn] = useState("");
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -114,7 +104,6 @@ export function SettingsView() {
       if (data.settings) {
         setDefaultIgCollab(data.settings.default_ig_collab || "");
         setTiktokMode(data.settings.tiktok_mode || "DRAFT_INBOX");
-        setYoutubePrivacy(data.settings.youtube_default_privacy || "public");
         setLinkedinTarget(data.settings.linkedin_target_type || "person");
         setLinkedinOrgUrn(data.settings.linkedin_organization_urn || "");
       }
@@ -152,7 +141,6 @@ export function SettingsView() {
         body: JSON.stringify({
           default_ig_collab: defaultIgCollab,
           tiktok_mode: tiktokMode,
-          youtube_default_privacy: youtubePrivacy,
           linkedin_target_type: linkedinTarget,
           linkedin_organization_urn: linkedinOrgUrn,
         }),
@@ -425,21 +413,6 @@ export function SettingsView() {
               <option value="DIRECT_POST">
                 Direct Post Publik (Hanya jika sudah lolos TikTok App Audit)
               </option>
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              Default Privacy YouTube Shorts
-            </label>
-            <select
-              value={youtubePrivacy}
-              onChange={(e) => setYoutubePrivacy(e.target.value as YouTubePrivacy)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="public">Public (Otomatis pakai Native Schedule publishAt)</option>
-              <option value="private">Private (Aman saat menunggu YouTube API Audit)</option>
-              <option value="unlisted">Unlisted</option>
             </select>
           </div>
 

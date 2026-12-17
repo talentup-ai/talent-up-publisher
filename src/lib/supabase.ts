@@ -30,7 +30,6 @@ export async function getAppSettings(): Promise<AppSettings> {
       id: 1,
       default_ig_collab: "",
       tiktok_mode: "DRAFT_INBOX",
-      youtube_default_privacy: "public",
       linkedin_target_type: "person",
       linkedin_organization_urn: "",
       updated_at: new Date().toISOString(),

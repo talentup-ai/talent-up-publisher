@@ -21,7 +21,6 @@ function getPortfolioConfig() {
 }
 
 async function collectSocialLinks(postId: string): Promise<{
-  youtube_url?: string;
   social_links: Record<string, string>;
 }> {
   const sb = getSupabaseAdmin();
@@ -30,15 +29,12 @@ async function collectSocialLinks(postId: string): Promise<{
     .select("platform, external_url, status")
     .eq("post_id", postId);
 
-  let youtube_url: string | undefined;
   const social_links: Record<string, string> = {};
 
   for (const j of (jobs ?? []) as Array<Pick<PlatformJobRow, "platform" | "external_url" | "status">>) {
     const link = j.external_url?.trim();
     if (!link) continue;
-    if (j.platform === "youtube") {
-      youtube_url = link;
-    } else if (
+    if (
       j.platform === "instagram" ||
       j.platform === "linkedin" ||
       j.platform === "tiktok" ||
@@ -48,7 +44,7 @@ async function collectSocialLinks(postId: string): Promise<{
     }
   }
 
-  return { youtube_url, social_links };
+  return { social_links };
 }
 
 async function sendToPortfolioEndpoint(params: {
@@ -116,14 +112,13 @@ export async function publishPortfolioArticle(input: PublishInput): Promise<Publ
     await sb.from("posts").update({ article_draft: article }).eq("id", input.post.id);
   }
 
-  // 2. Kumpulkan link YouTube & sosmed lain yang sudah terbit untuk video ini
-  const { youtube_url, social_links } = await collectSocialLinks(input.post.id);
+  // 2. Kumpulkan link sosmed yang sudah terbit untuk video ini
+  const { social_links } = await collectSocialLinks(input.post.id);
 
   // 3. Kirim ke endpoint backend-assistant (idempotent upsert berdasarkan slug)
   const publishedAt = new Date(input.job.scheduled_at || Date.now()).toISOString();
   const data = await sendToPortfolioEndpoint({
     article,
-    youtube_url,
     social_links,
     published_at: publishedAt,
   });
@@ -170,10 +165,9 @@ export async function syncPortfolioSocialLinksIfPublished(postId: string): Promi
     const article = post?.article_draft as ArticleDraft | null;
     if (!article || !article.slug) return;
 
-    const { youtube_url, social_links } = await collectSocialLinks(postId);
+    const { social_links } = await collectSocialLinks(postId);
     await sendToPortfolioEndpoint({
       article,
-      youtube_url,
       social_links,
       published_at: new Date(articleJob.scheduled_at || Date.now()).toISOString(),
     });

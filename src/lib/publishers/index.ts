@@ -7,7 +7,6 @@ import {
   publishInstagramImageOrCarousel,
   publishInstagramReel,
 } from "./meta";
-import { publishYouTubeShort } from "./youtube";
 import { publishLinkedInVideo } from "./linkedin";
 import { publishTikTokPhoto, publishTikTokVideo } from "./tiktok";
 import { publishThreadsPost } from "./threads";
@@ -121,9 +120,6 @@ export async function executePlatformJob(
         result = isImagePost
           ? await publishFacebookPhotoOrMulti(input)
           : await publishFacebookReel(input);
-        break;
-      case "youtube":
-        result = await publishYouTubeShort(input);
         break;
       case "linkedin":
         result = await publishLinkedInVideo(input);

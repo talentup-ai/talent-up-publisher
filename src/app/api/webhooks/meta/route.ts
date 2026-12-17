@@ -127,6 +127,7 @@ export async function POST(request: Request) {
             id?: string;
             text?: string;
             from?: { id?: string; username?: string };
+            media?: { id?: string };
           };
         }>;
         messaging?: Array<{
@@ -175,9 +176,28 @@ export async function POST(request: Request) {
         const eventId = `ig_comment:${commentId}`;
         if (await alreadyProcessed(eventId)) continue;
 
-        const matched = rules.find(
-          (r) => r.trigger_type === "comment" && matchesRule(r, text)
-        );
+        const mediaId = val?.media?.id?.trim() || "";
+        let matchedPostId: string | null = null;
+        if (mediaId) {
+          const { data: jobRow } = await sb
+            .from("platform_jobs")
+            .select("post_id")
+            .eq("external_id", mediaId)
+            .in("platform", ["instagram", "instagram_trial"])
+            .maybeSingle();
+          matchedPostId = jobRow?.post_id ?? null;
+        }
+
+        const matched =
+          (matchedPostId
+            ? rules.find(
+                (r) =>
+                  r.trigger_type === "comment" &&
+                  r.post_id === matchedPostId &&
+                  matchesRule(r, text)
+              )
+            : undefined) ??
+          rules.find((r) => r.trigger_type === "comment" && !r.post_id && matchesRule(r, text));
         if (!matched) continue;
 
         const actions: string[] = [];

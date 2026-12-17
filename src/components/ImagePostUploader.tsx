@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   AtSign,
+  Bot,
   Calendar,
   CheckCircle2,
   ChevronDown,
@@ -48,6 +49,10 @@ interface ImageDraft {
   showThreadsPreview: boolean;
   scheduledLocal: string;
   platforms: Platform[];
+  autoReplyEnabled: boolean;
+  autoReplyKeywords: string;
+  autoReplyCommentText: string;
+  autoReplyDmText: string;
 }
 
 function toLocalDateTimeInput(date: Date): string {
@@ -73,6 +78,10 @@ function createEmptyDraft(offsetDays = 0): ImageDraft {
     showThreadsPreview: false,
     scheduledLocal: defaultScheduleDate(offsetDays),
     platforms: ["instagram", "facebook", "linkedin", "threads"],
+    autoReplyEnabled: false,
+    autoReplyKeywords: "",
+    autoReplyCommentText: "",
+    autoReplyDmText: "",
   };
 }
 
@@ -316,6 +325,22 @@ export function ImagePostUploader() {
 
   async function handleScheduleAll() {
     if (readyDrafts.length === 0) return;
+
+    const invalidAutoReply = readyDrafts.find(
+      (d) =>
+        d.platforms.includes("instagram") &&
+        d.autoReplyEnabled &&
+        !d.autoReplyCommentText.trim() &&
+        !d.autoReplyDmText.trim()
+    );
+    if (invalidAutoReply) {
+      setBanner({
+        type: "error",
+        text: "Auto-Reply Komentar IG aktif: isi minimal Balasan Komentar Publik atau Pesan DM Otomatis.",
+      });
+      return;
+    }
+
     setSubmitting(true);
     setBanner(null);
 
@@ -363,6 +388,15 @@ export function ImagePostUploader() {
             scheduledAt: new Date(d.scheduledLocal).toISOString(),
             platforms: d.platforms,
             overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
+            autoReply:
+              d.platforms.includes("instagram") && d.autoReplyEnabled
+                ? {
+                    enabled: true,
+                    keywords: d.autoReplyKeywords.trim(),
+                    replyCommentText: d.autoReplyCommentText.trim(),
+                    dmText: d.autoReplyDmText.trim(),
+                  }
+                : undefined,
           };
         }),
       };
@@ -732,6 +766,104 @@ export function ImagePostUploader() {
                       placeholder="Kosongkan untuk pakai default dari Settings (mis. @nugrohoamdal)"
                       className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                     />
+                  </div>
+                )}
+
+                {/* Auto-Reply Komentar IG Inline (On/Off) */}
+                {hasInstagram && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Bot className="h-4 w-4 text-indigo-600" />
+                        <div>
+                          <div className="text-xs font-semibold text-slate-800">
+                            Auto-Reply Komentar IG
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Balas komentar &amp; kirim DM otomatis khusus postingan ini
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDraft(draft.localId, (d) => ({
+                            ...d,
+                            autoReplyEnabled: !d.autoReplyEnabled,
+                          }))
+                        }
+                        className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          draft.autoReplyEnabled
+                            ? "bg-emerald-600 text-white shadow-xs"
+                            : "bg-slate-200 text-slate-600 hover:bg-slate-300"
+                        }`}
+                      >
+                        {draft.autoReplyEnabled ? "ON" : "OFF"}
+                      </button>
+                    </div>
+
+                    {draft.autoReplyEnabled && (
+                      <div className="mt-3 space-y-2.5 border-t border-slate-200 pt-3">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                            Kata Kunci Komentar (pisahkan koma — kosongkan untuk semua komentar)
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.autoReplyKeywords}
+                            onChange={(e) =>
+                              updateDraft(draft.localId, (d) => ({
+                                ...d,
+                                autoReplyKeywords: e.target.value,
+                              }))
+                            }
+                            placeholder="Contoh: mau, info, link, cv"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                            Balasan Komentar Publik (Opsional)
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={draft.autoReplyCommentText}
+                            onChange={(e) =>
+                              updateDraft(draft.localId, (d) => ({
+                                ...d,
+                                autoReplyCommentText: e.target.value,
+                              }))
+                            }
+                            placeholder="Contoh: Cek DM kamu ya kak, linknya sudah meluncur 🙌"
+                            className="w-full rounded-lg border border-slate-300 bg-white p-2 text-xs focus:border-indigo-500 focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                            Kirim DM Otomatis ke Pengomentar (Opsional)
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={draft.autoReplyDmText}
+                            onChange={(e) =>
+                              updateDraft(draft.localId, (d) => ({
+                                ...d,
+                                autoReplyDmText: e.target.value,
+                              }))
+                            }
+                            placeholder="Contoh: Halo! Ini link materinya ya: https://..."
+                            className="w-full rounded-lg border border-slate-300 bg-white p-2 text-xs focus:border-indigo-500 focus:outline-none"
+                          />
+                        </div>
+
+                        <p className="text-[11px] text-slate-400">
+                          Untuk Auto-DM jika ada yang DM langsung (tanpa komentar), tetap diatur di
+                          menu <b>Auto-Reply IG</b>.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 )}
 

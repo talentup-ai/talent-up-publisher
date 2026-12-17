@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { getAppSettings, getSupabaseAdmin } from "@/lib/supabase";
-import type { LinkedInTargetType, TikTokMode, YouTubePrivacy } from "@/lib/types";
+import type { LinkedInTargetType, TikTokMode } from "@/lib/types";
 
 export async function GET() {
   if (!(await isAuthenticated())) {
@@ -17,7 +17,6 @@ export async function GET() {
 
     const envConfigured = {
       meta: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),
-      youtube: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
       linkedin: Boolean(process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET),
       tiktok: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
       threads: Boolean(process.env.THREADS_APP_ID && process.env.THREADS_APP_SECRET),
@@ -57,7 +56,6 @@ export async function PUT(request: Request) {
     const body = (await request.json()) as {
       default_ig_collab?: string;
       tiktok_mode?: TikTokMode;
-      youtube_default_privacy?: YouTubePrivacy;
       linkedin_target_type?: LinkedInTargetType;
       linkedin_organization_urn?: string;
     };
@@ -70,10 +68,6 @@ export async function PUT(request: Request) {
           id: 1,
           default_ig_collab: (body.default_ig_collab ?? "").trim().replace(/^@/, ""),
           tiktok_mode: body.tiktok_mode === "DIRECT_POST" ? "DIRECT_POST" : "DRAFT_INBOX",
-          youtube_default_privacy:
-            body.youtube_default_privacy === "private" || body.youtube_default_privacy === "unlisted"
-              ? body.youtube_default_privacy
-              : "public",
           linkedin_target_type:
             body.linkedin_target_type === "organization" ? "organization" : "person",
           linkedin_organization_urn: (body.linkedin_organization_urn ?? "").trim(),
