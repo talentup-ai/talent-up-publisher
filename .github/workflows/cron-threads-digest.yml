@@ -1,0 +1,21 @@
+name: Talent Up Threads Daily Digest
+
+on:
+  schedule:
+    # Jalan 1x sehari sekitar jam 18:45 - 19:15 WIB (11:45 UTC)
+    - cron: "45 11 * * *"
+  workflow_dispatch:
+
+jobs:
+  threads-daily-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /api/cron/threads-daily-digest
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
+            exit 1
+          fi
+          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/threads-daily-digest" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json"

@@ -29,9 +29,14 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 2. **LinkedIn (`src/lib/publishers/linkedin.ts`):**
    - Gunakan header `LinkedIn-Version: 202602` (jangan downgrade ke `202502` yang sudah inactive).
    - **Little Text Format Escaping:** Semua teks `commentary` wajib melewati `escapeLinkedInCommentary()` (escape `\|{}@[]()<>*_~`) agar LinkedIn tidak memotong teks secara diam-diam saat bertemu tanda kurung `(`.
-3. **Threads (`src/lib/publishers/threads.ts` & `src/lib/threads-utils.ts`):**
+3. **Threads (`src/lib/publishers/threads.ts`, `src/lib/threads-utils.ts`, `src/lib/threads-digest.ts`):**
    - OAuth wajib menyertakan `threads_basic,threads_content_publish,threads_manage_replies`.
    - Tulisan >490 karakter otomatis dipecah (`splitIntoThreadChunks`) menjadi utas bersambung menggunakan `reply_to_id`.
+   - **Threads Daily Digest (`JustInCareer:`):** Jalan 1x/hari (~18:45–19:15 WIB) via `.github/workflows/cron-threads-digest.yml` -> `POST /api/cron/threads-daily-digest` dengan tabel `threads_daily_digests`.
+     - Format: 1 Root Hook (`JustInCareer: ...` sesuai konteks tren, ditutup frasa santai seperti *"cus kita bahas"*) + 4–5 Reply bernomor (`1.`, `2.`, `3.`, ...) per poin (<=490 karakter/reply).
+     - Diksi paten Threads: pakai `jobseeker` (bukan "pencari kerja"), `info dari sosmed` (bukan "pesan singkat"), `in this economy` (bukan "peluang ini"), `cus kita bahas` (bukan "simak ringkasannya").
+     - **CTA wajib menyatu di reply terakhir** (bukan reply terpisah), dan **DILARANG menyebut kata "komen", "komentar", "share", atau "bagikan"** secara eksplisit — gunakan pertanyaan realita/pengalaman alami (*"Kantor kalian dapet WFA ngga?"*). Jika ada poin bertema fakta/survei/opini menarik, boleh tutup poin tersebut dengan pancingan singkat (*"Setuju ngga warga threads?"*).
+     - Siklus **2 hari organik : 1 hari soft-selling** `https://careerclarity-app.vercel.app/` diselipkan halus di poin ke-3 atau ke-4 (tanpa nada jualan, zero em-dash `—`).
 4. **TikTok (`src/lib/publishers/tiktok.ts`):**
    - OAuth v2 wajib memakai **PKCE** dengan `code_challenge_method=S256` format **hex** (bukan base64url) dan cookie `oauth_verifier_tiktok`.
    - Default mode adalah `DRAFT_INBOX` (scope `user.info.basic,video.upload`), bukan `DIRECT_POST`.

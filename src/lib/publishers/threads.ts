@@ -121,6 +121,59 @@ async function createAndPublishContainer(params: {
   return publishThreadsContainer(params.userId, params.accessToken, creationId);
 }
 
+export async function publishThreadsChain(
+  messages: string[]
+): Promise<{ rootId: string; permalink?: string }> {
+  const cleanMessages = messages.map((m) => m.trim()).filter(Boolean);
+  if (cleanMessages.length === 0) {
+    throw new Error("Minimal 1 teks utas diperlukan untuk Threads.");
+  }
+
+  const token = await getDecryptedOAuthToken("threads");
+  if (!token) {
+    throw new Error("Akun Threads belum terhubung. Hubungkan di halaman Settings.");
+  }
+
+  const threadsUserId = String(token.metadata.threads_user_id || "");
+  if (!threadsUserId) {
+    throw new Error("Threads User ID tidak ditemukan. Hubungkan ulang Threads di Settings.");
+  }
+
+  const rootId = await createAndPublishContainer({
+    userId: threadsUserId,
+    accessToken: token.accessToken,
+    mediaType: "TEXT",
+    text: cleanMessages[0],
+  });
+
+  let lastPublishedId = rootId;
+  for (let i = 1; i < cleanMessages.length; i++) {
+    await sleep(1000);
+    lastPublishedId = await createAndPublishContainer({
+      userId: threadsUserId,
+      accessToken: token.accessToken,
+      mediaType: "TEXT",
+      text: cleanMessages[i],
+      replyToId: lastPublishedId,
+    });
+  }
+
+  let permalink: string | undefined;
+  try {
+    const permRes = await fetch(
+      `${THREADS_BASE}/${rootId}?fields=permalink&access_token=${encodeURIComponent(
+        token.accessToken
+      )}`
+    );
+    const permData = (await permRes.json()) as { permalink?: string };
+    if (permData.permalink) permalink = permData.permalink;
+  } catch {
+    // Optional
+  }
+
+  return { rootId, permalink };
+}
+
 export async function publishThreadsPost(input: PublishInput): Promise<PublishResult> {
   const token = await getDecryptedOAuthToken("threads");
   if (!token) {

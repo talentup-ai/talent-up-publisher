@@ -136,13 +136,32 @@ CREATE TABLE IF NOT EXISTS automation_logs (
 
 CREATE INDEX IF NOT EXISTS idx_automation_logs_created_at ON automation_logs (created_at DESC);
 
--- 8. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
+-- 8. Log & deduplikasi Threads Daily Digest otomatis (1x/hari jam 19:00 WIB)
+CREATE TABLE IF NOT EXISTS threads_daily_digests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  digest_date DATE NOT NULL UNIQUE,
+  cta_mode TEXT NOT NULL CHECK (cta_mode IN ('organic', 'soft_sell')),
+  root_thread_id TEXT,
+  permalink TEXT,
+  root_text TEXT NOT NULL,
+  replies_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  source_links TEXT[] NOT NULL DEFAULT '{}',
+  source_titles TEXT[] NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'failed')),
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_threads_daily_digests_date ON threads_daily_digests (digest_date DESC);
+
+-- 9. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oauth_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation_rules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE threads_daily_digests ENABLE ROW LEVEL SECURITY;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
