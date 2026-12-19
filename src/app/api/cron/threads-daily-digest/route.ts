@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated, verifyCronSecret } from "@/lib/auth";
+import { publishLinkedInTextPost } from "@/lib/publishers/linkedin";
 import { publishThreadsChain } from "@/lib/publishers/threads";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import {
   determineCtaMode,
   fetchCareerNewsCandidates,
+  formatDigestForLinkedIn,
   generateDailyThreadsDigest,
   getJakartaDateString,
 } from "@/lib/threads-digest";
@@ -58,6 +60,22 @@ export async function POST(request: Request) {
 
     const published = await publishThreadsChain([digest.rootHook, ...digest.replies]);
 
+    // Cross-post non-blocking ke LinkedIn (keyword "thread"/"threads" otomatis diganti "LinkedIn")
+    let linkedinResult:
+      | { ok: true; postUrn: string; url: string }
+      | { ok: false; error: string };
+    try {
+      const liText = formatDigestForLinkedIn(digest.rootHook, digest.replies);
+      const li = await publishLinkedInTextPost(liText);
+      linkedinResult = { ok: true, postUrn: li.postUrn, url: li.externalUrl };
+    } catch (liErr) {
+      linkedinResult = {
+        ok: false,
+        error: liErr instanceof Error ? liErr.message : "LinkedIn cross-post gagal.",
+      };
+      console.error("[threads-daily-digest] LinkedIn cross-post gagal:", linkedinResult.error);
+    }
+
     const { error: upsertErr } = await sb.from("threads_daily_digests").upsert(
       {
         digest_date: digestDate,
@@ -87,6 +105,7 @@ export async function POST(request: Request) {
       replyCount: digest.replies.length,
       rootThreadId: published.rootId,
       permalink: published.permalink ?? null,
+      linkedin: linkedinResult,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Threads daily digest gagal.";

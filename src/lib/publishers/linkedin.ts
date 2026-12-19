@@ -1,4 +1,4 @@
-import { getDecryptedOAuthToken } from "@/lib/supabase";
+import { getAppSettings, getDecryptedOAuthToken } from "@/lib/supabase";
 import type { PublishInput, PublishResult } from "@/lib/types";
 
 const LINKEDIN_VERSION = "202602";
@@ -240,6 +240,66 @@ export async function publishLinkedInVideo(input: PublishInput): Promise<Publish
   return {
     status: "published",
     externalId: postUrn,
+    externalUrl: `https://www.linkedin.com/feed/update/${encodeURIComponent(postUrn)}`,
+  };
+}
+
+/**
+ * Publish teks murni (tanpa media) ke LinkedIn — dipakai oleh Daily Digest cross-post.
+ */
+export async function publishLinkedInTextPost(
+  text: string
+): Promise<{ postUrn: string; externalUrl: string }> {
+  const cleanText = text.trim();
+  if (!cleanText) {
+    throw new Error("Tulisan LinkedIn tidak boleh kosong.");
+  }
+
+  const [token, settings] = await Promise.all([
+    getDecryptedOAuthToken("linkedin"),
+    getAppSettings(),
+  ]);
+  if (!token) {
+    throw new Error("Akun LinkedIn belum terhubung. Hubungkan di halaman Settings.");
+  }
+
+  const personUrn = String(token.metadata.li_person_urn || "");
+  const authorUrn =
+    settings.linkedin_target_type === "organization" && settings.linkedin_organization_urn
+      ? settings.linkedin_organization_urn.trim()
+      : personUrn;
+
+  if (!authorUrn) {
+    throw new Error("LinkedIn Author URN tidak ditemukan. Hubungkan ulang LinkedIn di Settings.");
+  }
+
+  const postBody = {
+    author: authorUrn,
+    commentary: escapeLinkedInCommentary(cleanText),
+    visibility: "PUBLIC",
+    distribution: {
+      feedDistribution: "MAIN_FEED",
+      targetEntities: [],
+      thirdPartyDistributionChannels: [],
+    },
+    lifecycleState: "PUBLISHED",
+    isReshareDisabledByAuthor: false,
+  };
+
+  const postRes = await fetch("https://api.linkedin.com/rest/posts", {
+    method: "POST",
+    headers: linkedInHeaders(token.accessToken, { "Content-Type": "application/json" }),
+    body: JSON.stringify(postBody),
+  });
+
+  if (!postRes.ok) {
+    const errText = await postRes.text();
+    throw new Error(`LinkedIn create post gagal (${postRes.status}): ${errText}`);
+  }
+
+  const postUrn = postRes.headers.get("x-restli-id") || `urn:li:share:${Date.now()}`;
+  return {
+    postUrn,
     externalUrl: `https://www.linkedin.com/feed/update/${encodeURIComponent(postUrn)}`,
   };
 }

@@ -48,6 +48,25 @@ function sanitizeThreadsText(raw: string, maxChars = 485): string {
   return `${chars.slice(0, maxChars - 1).join("").trim()}…`;
 }
 
+/**
+ * Gabungkan 1 hook + 4-5 reply JustInCareer menjadi 1 post LinkedIn utuh,
+ * sekaligus mengganti keyword "thread"/"threads" menjadi "LinkedIn".
+ */
+export function formatDigestForLinkedIn(rootHook: string, replies: string[]): string {
+  const combined = [rootHook, ...replies]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("\n\n");
+
+  const adapted = safeUnicode(combined)
+    .replace(/\bthreads?\b/gi, "LinkedIn")
+    .trim();
+
+  const chars = Array.from(adapted);
+  if (chars.length <= 2950) return adapted;
+  return `${chars.slice(0, 2949).join("").trim()}…`;
+}
+
 function decodeXmlEntities(text: string): string {
   return text
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
