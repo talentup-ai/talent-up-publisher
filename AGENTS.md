@@ -16,7 +16,21 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 - **Framework:** Next.js 15 (App Router, TypeScript, Tailwind CSS v4).
 - **Database & Storage:** **Supabase** (`supabase/schema.sql`) — menggunakan **Supabase Storage** (bucket publik `videos`, batas maks 50 MB/file, gratis tanpa kartu kredit). **Cloudflare R2 sudah tidak dipakai** (file `src/lib/r2.ts` dipertahankan sebagai adapter ke Supabase Storage agar import tetap konsisten).
 - **Auto-Cleanup:** File media sementara di Supabase Storage (`r2_key` dan seluruh slide di `posts.media_items`) wajib otomatis dihapus lewat `deleteR2Objects()` setelah semua `platform_jobs` untuk post tersebut mencapai status terminal sukses (`published`, `scheduled_native`, `sent_to_draft`).
-- **Cron 24/7:** `.github/workflows/cron-publish.yml` memanggil `POST /api/cron/publish` setiap 15 menit. Job sosial media dijalankan **paralel (`Promise.allSettled`, limit 10 job/batch)** agar semua platform selesai dalam 1 run, diikuti `portfolio_article` (45s time-budget guard agar aman di batas 60s Vercel Hobby).
+- **Cron 24/7:** `.github/workflows/cron-publish.yml` memanggil `POST /api/cron/publish` setiap 15 menit. Query hanya mengambil job yang **sudah jatuh tempo (`scheduled_at <= now`)** agar jadwal masa depan tidak memenuhi kuota batch dan tetap bisa digeser di Kalender. Job sosial media dijalankan **paralel (`Promise.allSettled`, limit 10 job/batch)** agar semua platform selesai dalam 1 run, diikuti `portfolio_article` (45s time-budget guard agar aman di batas 60s Vercel Hobby).
+- **Platform Aktif:** Instagram Reels (`instagram` Main Feed + `instagram_trial` Trial Reels), Facebook Reels/Photo, LinkedIn, TikTok, Threads, dan Artikel Portfolio. **YouTube Shorts sudah dihapus sepenuhnya** dari UI, OAuth, API, publisher, dan schema.
+
+## 2B. Perintah Dev, Build & Struktur Folder Penting
+- `npm run dev` — jalankan dev server Next.js lokal.
+- `npm run typecheck` — jalankan `tsc --noEmit`.
+- `npm run build` — build production Next.js.
+- `npm run start` — jalankan hasil build production.
+- **Struktur Utama:**
+  - `src/app/` — halaman App Router (`/`, `/image`, `/text`, `/queue`, `/calendar`, `/automation`, `/settings`, `/login`).
+  - `src/app/api/` — route handler (OAuth `meta`/`linkedin`/`tiktok`/`threads`, `posts`, `calendar`, `automation`, `webhooks/meta`, `cron/publish`, `cron/threads-daily-digest`, `upload/presign`, `media/[...key]`, `articles/generate`, `settings`).
+  - `src/components/` — komponen UI (`BatchUploader`, `ImagePostUploader`, `CalendarView`, `QueueView`, `SettingsView`, `TextFormatToolbar`, dll).
+  - `src/lib/` — helper inti (`supabase.ts`, `crypto.ts`, `auth.ts`, `r2.ts`, `ai-article.ts`, `threads-digest.ts`, `threads-utils.ts`, `types.ts`) dan `src/lib/publishers/` (`meta.ts`, `linkedin.ts`, `tiktok.ts`, `threads.ts`, `portfolio.ts`, `index.ts`).
+  - `supabase/schema.sql` — skema database PostgreSQL + RLS + storage bucket `videos`.
+  - `.github/workflows/` — cron terjadwal GitHub Actions (`cron-publish.yml`, `cron-threads-digest.yml`).
 
 ---
 
@@ -32,21 +46,23 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 3. **Threads (`src/lib/publishers/threads.ts`, `src/lib/threads-utils.ts`, `src/lib/threads-digest.ts`):**
    - OAuth wajib menyertakan `threads_basic,threads_content_publish,threads_manage_replies`.
    - Tulisan >490 karakter otomatis dipecah (`splitIntoThreadChunks`) menjadi utas bersambung menggunakan `reply_to_id`.
-   - **Threads Daily Digest (`JustInCareer:`):** Jalan 1x/hari (~18:45–19:15 WIB) via `.github/workflows/cron-threads-digest.yml` -> `POST /api/cron/threads-daily-digest` dengan tabel `threads_daily_digests`.
+   - **Threads Daily Digest (`JustInCareer:`):** Jalan 1x/hari (~18:45–19:15 WIB; catatan: schedule GitHub Actions bisa bergeser saat antrean padat) via `.github/workflows/cron-threads-digest.yml` -> `POST /api/cron/threads-daily-digest` dengan tabel `threads_daily_digests`.
      - Format: 1 Root Hook (`JustInCareer: ...` sesuai konteks tren, ditutup frasa santai seperti *"cus kita bahas"*) + 4–5 Reply bernomor (`1.`, `2.`, `3.`, ...) per poin (<=490 karakter/reply).
+     - **Cross-post LinkedIn Otomatis (non-blocking):** Setelah utas Threads sukses tayang, `formatDigestForLinkedIn()` menggabungkan hook + reply dan mengganti kata `thread`/`threads` menjadi `LinkedIn`, lalu dipublish via `publishLinkedInTextPost()` (`LinkedIn-Version: 202602`).
      - Diksi paten Threads: pakai `jobseeker` (bukan "pencari kerja"), `info dari sosmed` (bukan "pesan singkat"), `in this economy` (bukan "peluang ini"), `cus kita bahas` (bukan "simak ringkasannya").
      - **CTA wajib menyatu di reply terakhir** (bukan reply terpisah), dan **DILARANG menyebut kata "komen", "komentar", "share", atau "bagikan"** secara eksplisit — gunakan pertanyaan realita/pengalaman alami (*"Kantor kalian dapet WFA ngga?"*). Jika ada poin bertema fakta/survei/opini menarik, boleh tutup poin tersebut dengan pancingan singkat (*"Setuju ngga warga threads?"*).
      - Siklus **2 hari organik : 1 hari soft-selling** `https://careerclarity-app.vercel.app/` diselipkan halus di poin ke-3 atau ke-4 (tanpa nada jualan, zero em-dash `—`).
 4. **TikTok (`src/lib/publishers/tiktok.ts`):**
    - OAuth v2 wajib memakai **PKCE** dengan `code_challenge_method=S256` format **hex** (bukan base64url) dan cookie `oauth_verifier_tiktok`.
-   - Default mode adalah `DRAFT_INBOX` (scope `user.info.basic,video.upload`), bukan `DIRECT_POST`.
+   - Default mode adalah `DRAFT_INBOX` (scope `user.info.basic,video.upload`), bukan `DIRECT_POST`. Untuk mengaktifkan Direct Post setelah scope `video.publish` disetujui di TikTok Developer Portal, set env `TIKTOK_ENABLE_DIRECT_POST=true` di Vercel, reconnect TikTok, lalu ubah mode ke `DIRECT_POST` di `/settings`.
    - *Photo/Carousel TikTok (`post_type = 'image'`):* Menggunakan TikTok Photo API (`/v2/post/publish/content/init/`, `media_type: "PHOTO"`, `PULL_FROM_URL`) melalui proxy domain Vercel (`src/app/api/media/[...key]/route.ts`) agar tidak terkena `url_ownership_unverified`. File verifikasi `tiktokSb8eboJ5Axj2kpZNrWd9uBVwJ3qTxcIK.txt` dilayani di root (`public/`) dan di `/api/media/`.
 5. **Portfolio Article SEO & GEO + Gemini AI (`src/lib/publishers/portfolio.ts`, `src/lib/ai-article.ts`):**
    - Endpoint: `POST https://backend-assistant-one.vercel.app/api/articles/publish` (header `Authorization: Bearer ${PORTFOLIO_API_SECRET}`).
    - Bersifat **non-blocking** & **idempotent** (mendukung upsert berdasarkan `slug` untuk melengkapi `social_links` lewat `syncPortfolioSocialLinksIfPublished`).
    - Gemini AI menggunakan model aktif (`gemini-3.5-flash-lite` dengan fallback `gemini-flash-latest` / `gemini-3.1-flash-lite`; jangan pakai `gemini-2.5-flash` yang sudah deprecated).
-6. **Instagram Auto-Reply & Ice Breaker DM (`src/app/api/webhooks/meta/route.ts`, `/automation`):**
+6. **Instagram Auto-Reply & Ice Breaker DM (`src/app/api/webhooks/meta/route.ts`, `/automation`, `/image`):**
    - Mendukung webhook `comments`, `messages`, dan `messaging_postbacks` (Ice Breaker membalas default dengan link `https://nugrohoamdalportfolio.dpdns.org/bio`).
+   - Halaman `/image` memiliki toggle **Auto-Reply Komentar IG (ON/OFF)** inline langsung di dalam kartu konten; aturan disimpan ke `automation_rules` dengan kolom opsional `post_id` (matching per-post via `media.id` -> `platform_jobs.external_id`, fallback ke rule global `post_id IS NULL`). Auto-DM masuk langsung tetap dikelola di `/automation`.
 
 ---
 
@@ -61,5 +77,8 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 
 ---
 
-## 5. Verifikasi Sebelum Selesai
-- Setiap perubahan kode wajib lulus `npx tsc --noEmit` dan `npm run build` sebelum di-commit dan di-push ke branch `main`.
+## 5. Aturan Kerja untuk Remote Agents (Cloud) & Verifikasi
+- **Minimal & Bersih (No Over-Engineering):** Gunakan solusi paling sederhana, singkat, dan langsung menyentuh akar masalah. Hindari abstraksi spekulatif, dependency baru yang tidak perlu, atau perubahan di luar cakupan tugas.
+- **Kualitas Copywriting (non-AI):** Untuk teks/caption publik, hindari em-dash (`—`), markdown berlebih, frasa klise AI, dan aturan reveals klise.
+- **Verifikasi Wajib:** Setiap perubahan kode wajib lulus `npx tsc --noEmit` (`npm run typecheck`) dan `npm run build` sebelum di-commit dan di-push ke branch `main`.
+- **Disiplin Git:** Jangan commit/push `.env*` atau kredensial; pastikan `git status` bersih dari file sementara sebelum push.
