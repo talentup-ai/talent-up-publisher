@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS threads_auto_config (
   explore_ratio NUMERIC NOT NULL DEFAULT 0.2 CHECK (explore_ratio BETWEEN 0 AND 1),
   bio_url TEXT NOT NULL DEFAULT 'https://nugrohoamdalportfolio.dpdns.org/bio/?utm_source=catatancompany&utm_medium=bio',
   kpi_target_views INTEGER NOT NULL DEFAULT 700,
-  kpi_step_pct INTEGER NOT NULL DEFAULT 15 CHECK (kpi_step_pct BETWEEN 5 AND 50),
+  kpi_step_pct INTEGER NOT NULL DEFAULT 10 CHECK (kpi_step_pct BETWEEN 5 AND 50),
   kpi_level INTEGER NOT NULL DEFAULT 1,
   winning_patterns_json JSONB NOT NULL DEFAULT '[]'::jsonb,
   strategy_notes TEXT NOT NULL DEFAULT '',

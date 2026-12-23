@@ -119,7 +119,7 @@ export async function getCatatanAutoConfig(): Promise<CatatanAutoConfig> {
       explore_ratio: 0.2,
       bio_url: DEFAULT_BIO_URL,
       kpi_target_views: 700,
-      kpi_step_pct: 15,
+      kpi_step_pct: 10,
       kpi_level: 1,
       winning_patterns_json: [],
       strategy_notes: "",
@@ -182,24 +182,54 @@ async function callGeminiJson<T>(prompt: string): Promise<T> {
   throw new Error(lastError);
 }
 
+async function sendTelegramReport(text: string): Promise<{ sent: boolean; error?: string }> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
+  if (!token || !chatId) {
+    return { sent: false };
+  }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: safeUnicode(text).slice(0, 4000),
+        disable_web_page_preview: true,
+      }),
+    });
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => ({}))) as { description?: string };
+      return { sent: false, error: errJson.description || res.statusText };
+    }
+    return { sent: true };
+  } catch (err) {
+    return { sent: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function generateCatatanCompanyPost(
   config: CatatanAutoConfig,
-  recentPosts: Array<{ root_text: string; pillar: string; hook_pattern: string | null; is_winner: boolean }>
+  recentPosts: Array<{ root_text: string; pillar: string; hook_pattern: string | null; is_winner: boolean }>,
+  sequenceIndex = 0
 ): Promise<GeneratedCatatanPost> {
   const todayCount = recentPosts.length;
+  // Rotasi deterministik 80/20 (misal explore_ratio = 0.2 -> selalu 4 exploit : 1 explore)
+  const exploreEvery =
+    config.explore_ratio <= 0 ? 0 : Math.max(1, Math.round(1 / config.explore_ratio));
   const isExplore =
     config.winning_patterns_json.length === 0
       ? true
-      : Math.random() < config.explore_ratio;
+      : exploreEvery > 0 && sequenceIndex % exploreEvery === exploreEvery - 1;
   const contentMode: CatatanContentMode = isExplore ? "explore_20" : "exploit_80";
 
-  // Siklus soft-sell terkendali (default ~1 dari 5 post)
+  // Rotasi deterministik soft-sell (misal soft_sell_ratio = 0.2 -> selalu 4 organik : 1 soft-sell)
+  const sellEvery =
+    config.soft_sell_ratio <= 0 ? 0 : Math.max(1, Math.round(1 / config.soft_sell_ratio));
   const isSoftSell =
     config.soft_sell_ratio >= 1
       ? true
-      : config.soft_sell_ratio <= 0
-      ? false
-      : Math.random() < config.soft_sell_ratio;
+      : sellEvery > 0 && sequenceIndex % sellEvery === sellEvery - 1;
   const ctaMode: CatatanCtaMode = isSoftSell ? "soft_sell" : "organic";
 
   const pillar: CatatanPillar = isSoftSell
@@ -309,12 +339,18 @@ export async function runCatatanCompanyPost(options?: {
     };
   }
 
-  const { data: recentRows } = await sb
-    .from("threads_auto_posts")
-    .select("root_text, pillar, hook_pattern, is_winner")
-    .eq("status", "published")
-    .order("created_at", { ascending: false })
-    .limit(20);
+  const [{ count: totalPublished }, { data: recentRows }] = await Promise.all([
+    sb
+      .from("threads_auto_posts")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "published"),
+    sb
+      .from("threads_auto_posts")
+      .select("root_text, pillar, hook_pattern, is_winner")
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .limit(20),
+  ]);
 
   const generated = await generateCatatanCompanyPost(
     config,
@@ -323,7 +359,8 @@ export async function runCatatanCompanyPost(options?: {
       pillar: string;
       hook_pattern: string | null;
       is_winner: boolean;
-    }>
+    }>,
+    totalPublished ?? 0
   );
 
   try {
@@ -594,6 +631,20 @@ Kembalikan HANYA JSON valid:
     })
     .eq("id", 1);
 
+  const tgLines = [
+    `Laporan ${periodType.toUpperCase()} @catatancompany (${periodDate})`,
+    `Post dievaluasi: ${syncedPosts.length} | Avg Views: ${avgViews} | Avg Skor: ${avgEngagement}`,
+    kpiLeveledUp
+      ? `KPI NAIK LEVEL: ${kpiBefore} -> ${kpiAfter} views (Level ${kpiLevel})`
+      : `Target KPI: ${kpiAfter} views (Level ${kpiLevel})`,
+    "",
+    `Ringkasan:\n${reportSummary}`,
+  ];
+  if (winningPatterns.length > 0) {
+    tgLines.push("", "Pola Menang (80%):", ...winningPatterns.map((p) => `- ${p}`));
+  }
+  const telegram = await sendTelegramReport(tgLines.join("\n"));
+
   return {
     ok: true,
     periodType,
@@ -609,5 +660,6 @@ Kembalikan HANYA JSON valid:
     winnerCount,
     winningPatterns,
     reportSummary,
+    telegram,
   };
 }

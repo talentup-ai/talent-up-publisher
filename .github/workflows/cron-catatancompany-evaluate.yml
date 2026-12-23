@@ -2,20 +2,34 @@ name: Catatan Company Threads Auto-Evaluate
 
 on:
   schedule:
-    # Evaluasi harian jam 21:30 WIB (14:30 UTC) — sync insights, tandai 80/20 winners & tangga KPI
+    # Evaluasi harian jam 21:30 WIB (14:30 UTC)
     - cron: "30 14 * * *"
+    # Evaluasi mingguan setiap Minggu jam 22:00 WIB (15:00 UTC)
+    - cron: "0 15 * * 0"
+    # Evaluasi bulanan setiap tanggal 1 jam 22:15 WIB (15:15 UTC)
+    - cron: "15 15 1 * *"
   workflow_dispatch:
 
 jobs:
   catatancompany-evaluate:
     runs-on: ubuntu-latest
     steps:
+      - name: Determine period type
+        id: period
+        run: |
+          if [ "${{ github.event.schedule }}" = "0 15 * * 0" ]; then
+            echo "type=weekly" >> $GITHUB_OUTPUT
+          elif [ "${{ github.event.schedule }}" = "15 15 1 * *" ]; then
+            echo "type=monthly" >> $GITHUB_OUTPUT
+          else
+            echo "type=daily" >> $GITHUB_OUTPUT
+          fi
       - name: Trigger /api/cron/catatancompany-evaluate
         run: |
           if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
             echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
             exit 1
           fi
-          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/catatancompany-evaluate?period=daily" \
+          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/catatancompany-evaluate?period=${{ steps.period.outputs.type }}" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             -H "Content-Type: application/json"
