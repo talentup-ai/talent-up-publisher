@@ -1,0 +1,613 @@
+import { fetchThreadsPostInsights, publishThreadsChain } from "@/lib/publishers/threads";
+import { getSupabaseAdmin } from "@/lib/supabase";
+import { getJakartaDateString } from "@/lib/threads-digest";
+
+export type CatatanPillar =
+  | "realita_kerja"
+  | "tips_karir_cv"
+  | "bocoran_hr"
+  | "leadership_tim"
+  | "soft_sell_bio";
+
+export type CatatanContentMode = "exploit_80" | "explore_20";
+export type CatatanCtaMode = "organic" | "soft_sell";
+export type CatatanEvalPeriod = "daily" | "weekly" | "monthly";
+
+export interface CatatanAutoConfig {
+  id: number;
+  account_provider: string;
+  enabled: boolean;
+  daily_post_limit: number;
+  soft_sell_ratio: number;
+  explore_ratio: number;
+  bio_url: string;
+  kpi_target_views: number;
+  kpi_step_pct: number;
+  kpi_level: number;
+  winning_patterns_json: string[];
+  strategy_notes: string;
+  last_evaluated_at: string | null;
+  updated_at: string;
+}
+
+export interface GeneratedCatatanPost {
+  pillar: CatatanPillar;
+  contentMode: CatatanContentMode;
+  ctaMode: CatatanCtaMode;
+  hookPattern: string;
+  postFormat: "single" | "chain";
+  messages: string[];
+}
+
+const FALLBACK_GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-flash-latest",
+  "gemini-3.1-flash-lite",
+];
+
+const DEFAULT_BIO_URL =
+  "https://nugrohoamdalportfolio.dpdns.org/bio/?utm_source=catatancompany&utm_medium=bio";
+
+const ORGANIC_PILLARS: CatatanPillar[] = [
+  "realita_kerja",
+  "tips_karir_cv",
+  "bocoran_hr",
+  "leadership_tim",
+];
+
+const PILLAR_BRIEFS: Record<CatatanPillar, string> = {
+  realita_kerja:
+    "Observasi jujur & relatable tentang realita kantor di Indonesia: meeting nggak penting, ekspektasi kerja, gaji vs beban kerja, burnout, rekan kerja toxic/sehat, atau dilema resign.",
+  tips_karir_cv:
+    "Tips praktis langsung pakai buat jobseeker & karyawan: cara bikin CV kebaca rekruter, cara jawab interview user, strategi pindah jalur/industri, atau komunikasi kerja biar cepat naik level.",
+  bocoran_hr:
+    "Sudut pandang orang dalam HR / rekruter: kenapa kandidat bagus gagal di tahap awal, red flag di CV/interview, apa yang sebenarnya dicari hiring manager, atau cara nego gaji yang wajar.",
+  leadership_tim:
+    "Dinamika tim, komunikasi atasan-bawahan, manajemen konflik, dan leadership ringan (jembatan natural ke kredibilitas coaching & in-house training tanpa terasa jualan).",
+  soft_sell_bio:
+    "Edukasi singkat bernilai tinggi dulu, lalu sisipkan ajakan halus tanpa tekanan ke ekosistem Talent Up (komunitas karier didampingi Career Coach & HR Global + CareerCoach AI / info program training tim) lewat link di bio.",
+};
+
+const HOOK_PATTERNS = [
+  "Direct Warning",
+  "Realita Kantor",
+  "Pertanyaan Tajam",
+  "Kontras Ekspektasi vs Fakta",
+  "Checklist Cepat",
+  "Cerita Singkat 1 Situasi",
+];
+
+function safeUnicode(input: string): string {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const s = input as any;
+  if (typeof s.toWellFormed === "function") {
+    return s.toWellFormed();
+  }
+  return input.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+}
+
+function sanitizePostText(raw: string, maxChars = 480): string {
+  const cleaned = safeUnicode(raw)
+    .replace(/\u2014|\u2013/g, ",")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/\b(komen|komentar|share|bagikan)\b/gi, (m) =>
+      m.toLowerCase() === "share" || m.toLowerCase() === "bagikan" ? "kirim" : "tulis"
+    )
+    .trim();
+  const chars = Array.from(cleaned);
+  if (chars.length <= maxChars) return cleaned;
+  return `${chars.slice(0, maxChars - 1).join("").trim()}…`;
+}
+
+export async function getCatatanAutoConfig(): Promise<CatatanAutoConfig> {
+  const sb = getSupabaseAdmin();
+  const { data } = await sb
+    .from("threads_auto_config")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+
+  if (!data) {
+    return {
+      id: 1,
+      account_provider: "threads_catatancompany",
+      enabled: false,
+      daily_post_limit: 5,
+      soft_sell_ratio: 0.2,
+      explore_ratio: 0.2,
+      bio_url: DEFAULT_BIO_URL,
+      kpi_target_views: 700,
+      kpi_step_pct: 15,
+      kpi_level: 1,
+      winning_patterns_json: [],
+      strategy_notes: "",
+      last_evaluated_at: null,
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  return {
+    ...(data as CatatanAutoConfig),
+    winning_patterns_json: Array.isArray(data.winning_patterns_json)
+      ? (data.winning_patterns_json as string[])
+      : [],
+    soft_sell_ratio: Number(data.soft_sell_ratio ?? 0.2),
+    explore_ratio: Number(data.explore_ratio ?? 0.2),
+  };
+}
+
+async function callGeminiJson<T>(prompt: string): Promise<T> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY belum diisi di .env / Vercel.");
+  }
+
+  let lastError = "Gemini gagal merespons.";
+  for (const model of FALLBACK_GEMINI_MODELS) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.85,
+            responseMimeType: "application/json",
+          },
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        lastError = json.error?.message || `${model}: HTTP ${res.status}`;
+        continue;
+      }
+      const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (!rawText) {
+        lastError = `${model}: respons kosong`;
+        continue;
+      }
+      return JSON.parse(rawText) as T;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  throw new Error(lastError);
+}
+
+export async function generateCatatanCompanyPost(
+  config: CatatanAutoConfig,
+  recentPosts: Array<{ root_text: string; pillar: string; hook_pattern: string | null; is_winner: boolean }>
+): Promise<GeneratedCatatanPost> {
+  const todayCount = recentPosts.length;
+  const isExplore =
+    config.winning_patterns_json.length === 0
+      ? true
+      : Math.random() < config.explore_ratio;
+  const contentMode: CatatanContentMode = isExplore ? "explore_20" : "exploit_80";
+
+  // Siklus soft-sell terkendali (default ~1 dari 5 post)
+  const isSoftSell =
+    config.soft_sell_ratio >= 1
+      ? true
+      : config.soft_sell_ratio <= 0
+      ? false
+      : Math.random() < config.soft_sell_ratio;
+  const ctaMode: CatatanCtaMode = isSoftSell ? "soft_sell" : "organic";
+
+  const pillar: CatatanPillar = isSoftSell
+    ? "soft_sell_bio"
+    : ORGANIC_PILLARS[(todayCount + Math.floor(Math.random() * ORGANIC_PILLARS.length)) % ORGANIC_PILLARS.length];
+
+  const recentHooksBlock = recentPosts
+    .slice(0, 12)
+    .map((p, idx) => `${idx + 1}. [${p.pillar}] ${p.root_text.replace(/\s+/g, " ").slice(0, 120)}`)
+    .join("\n");
+
+  const winnersBlock = recentPosts
+    .filter((p) => p.is_winner)
+    .slice(0, 4)
+    .map((p, idx) => `${idx + 1}. (${p.hook_pattern || "pola"}) ${p.root_text.replace(/\s+/g, " ").slice(0, 200)}`)
+    .join("\n");
+
+  const prompt = `
+Kamu adalah pengelola akun Threads @catatancompany ("Catatan Company | HR & Karir"), bagian dari ekosistem Talent Up.
+Audiens: jobseeker, karyawan Millennial & Gen Z Indonesia, sekaligus HR/manager yang sesekali membaca.
+
+TUGAS: Tulis 1 post Threads siap publish (format "single" 1 pesan tajam ATAU "chain" 2-3 pesan pendek bersambung).
+
+MODE EKSPERIMEN: ${contentMode === "exploit_80" ? "EXPLOIT 80% — tiru gaya & pola hook yang terbukti menang, tapi pakai topik baru." : "EXPLORE 20% — uji sudut pandang, hook, atau ritme kalimat baru yang segar."}
+PILAR KONTEN: ${pillar}
+ARAHAN PILAR: ${PILLAR_BRIEFS[pillar]}
+MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL HALUS — beri insight bernilai dulu, lalu di kalimat terakhir ajak santai cek link di bio (${config.bio_url}). Boleh sebut komunitas Talent Up (digandeng Career Coach & HR Global + ketemu ordal) atau CareerCoach AI atau in-house training sesuai konteks. JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang memancing obrolan warga Threads."}
+
+POLA PEMENANG SAAT INI:
+${config.winning_patterns_json.length > 0 ? config.winning_patterns_json.map((w) => `- ${w}`).join("\n") : "- Belum ada data pemenang, pakai pola tajam yang alami."}
+
+CONTOH POST PEMENANG SEBELUMNYA:
+${winnersBlock || "- Belum ada."}
+
+CATATAN STRATEGI TERBARU:
+${config.strategy_notes || "- Fokus bangun kepercayaan & diskusi organik."}
+
+DAFTAR POST TERAKHIR (JANGAN ULANGI TOPIK/KALIMAT YANG MIRIP):
+${recentHooksBlock || "- Belum ada."}
+
+ATURAN GAYA WAJIB:
+1. Bahasa Indonesia ngobrol sehari-hari yang tajam, lugas, seperti orang dalam HR/dunia kerja (pakai "kamu", "kita", "nggak"/"ga", "udah", "dapet", "jobseeker", "apply").
+2. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
+3. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
+4. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y").
+5. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
+6. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
+7. Panjang setiap pesan di array "messages" maksimal 460 karakter.
+
+Kembalikan HANYA JSON valid dengan format:
+{
+  "hookPattern": "salah satu dari: ${HOOK_PATTERNS.join(" | ")}",
+  "postFormat": "single" | "chain",
+  "messages": ["pesan 1 (hook tajam)", "opsional pesan 2", "opsional pesan 3"]
+}
+`.trim();
+
+  const parsed = await callGeminiJson<{
+    hookPattern?: string;
+    postFormat?: "single" | "chain";
+    messages?: string[];
+  }>(prompt);
+
+  const messages = (parsed.messages ?? [])
+    .map((m) => sanitizePostText(String(m || ""), 475))
+    .filter(Boolean)
+    .slice(0, 4);
+
+  if (messages.length === 0) {
+    throw new Error("Gemini tidak mengembalikan teks post yang valid.");
+  }
+
+  return {
+    pillar,
+    contentMode,
+    ctaMode,
+    hookPattern: (parsed.hookPattern || "Realita Kantor").trim().slice(0, 60),
+    postFormat: messages.length > 1 ? "chain" : "single",
+    messages,
+  };
+}
+
+export async function runCatatanCompanyPost(options?: {
+  force?: boolean;
+  slotLabel?: string;
+}) {
+  const sb = getSupabaseAdmin();
+  const config = await getCatatanAutoConfig();
+  const postDate = getJakartaDateString();
+
+  if (!options?.force && !config.enabled) {
+    return { ok: true, skipped: true, reason: "Auto-posting @catatancompany sedang OFF." };
+  }
+
+  const { count: todayCount } = await sb
+    .from("threads_auto_posts")
+    .select("id", { count: "exact", head: true })
+    .eq("post_date", postDate)
+    .eq("status", "published");
+
+  if (!options?.force && (todayCount ?? 0) >= config.daily_post_limit) {
+    return {
+      ok: true,
+      skipped: true,
+      reason: `Batas harian (${config.daily_post_limit} post) untuk ${postDate} sudah tercapai.`,
+      todayCount: todayCount ?? 0,
+    };
+  }
+
+  const { data: recentRows } = await sb
+    .from("threads_auto_posts")
+    .select("root_text, pillar, hook_pattern, is_winner")
+    .eq("status", "published")
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  const generated = await generateCatatanCompanyPost(
+    config,
+    (recentRows ?? []) as Array<{
+      root_text: string;
+      pillar: string;
+      hook_pattern: string | null;
+      is_winner: boolean;
+    }>
+  );
+
+  try {
+    const published = await publishThreadsChain(
+      generated.messages,
+      "threads_catatancompany"
+    );
+
+    const { data: inserted } = await sb
+      .from("threads_auto_posts")
+      .insert({
+        post_date: postDate,
+        slot_label: options?.slotLabel || (options?.force ? "manual" : "cron"),
+        pillar: generated.pillar,
+        content_mode: generated.contentMode,
+        cta_mode: generated.ctaMode,
+        hook_pattern: generated.hookPattern,
+        post_format: generated.postFormat,
+        root_thread_id: published.rootId,
+        permalink: published.permalink ?? null,
+        root_text: generated.messages[0],
+        replies_json: generated.messages.slice(1),
+        status: "published",
+      })
+      .select("id, root_thread_id, permalink")
+      .single();
+
+    return {
+      ok: true,
+      skipped: false,
+      postDate,
+      id: inserted?.id ?? null,
+      pillar: generated.pillar,
+      contentMode: generated.contentMode,
+      ctaMode: generated.ctaMode,
+      hookPattern: generated.hookPattern,
+      rootThreadId: published.rootId,
+      permalink: published.permalink ?? null,
+      messages: generated.messages,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Gagal publish ke @catatancompany.";
+    await sb.from("threads_auto_posts").insert({
+      post_date: postDate,
+      slot_label: options?.slotLabel || (options?.force ? "manual" : "cron"),
+      pillar: generated.pillar,
+      content_mode: generated.contentMode,
+      cta_mode: generated.ctaMode,
+      hook_pattern: generated.hookPattern,
+      post_format: generated.postFormat,
+      root_text: generated.messages[0],
+      replies_json: generated.messages.slice(1),
+      status: "failed",
+      error_message: message,
+    });
+    throw err;
+  }
+}
+
+export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod = "daily") {
+  const sb = getSupabaseAdmin();
+  const config = await getCatatanAutoConfig();
+  const periodDate = getJakartaDateString();
+
+  // 1. Sync metrik untuk post published 14 hari terakhir (maks 25 post agar aman di batas 60s)
+  const sinceIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: posts } = await sb
+    .from("threads_auto_posts")
+    .select("*")
+    .eq("status", "published")
+    .gte("created_at", sinceIso)
+    .order("created_at", { ascending: false })
+    .limit(25);
+
+  const syncedPosts: Array<{
+    id: string;
+    pillar: string;
+    hook_pattern: string | null;
+    content_mode: string;
+    cta_mode: string;
+    root_text: string;
+    views: number;
+    likes: number;
+    replies_count: number;
+    reposts: number;
+    quotes: number;
+    engagement_score: number;
+  }> = [];
+
+  let syncErrors = 0;
+  for (const row of posts ?? []) {
+    let views = Number(row.views ?? 0);
+    let likes = Number(row.likes ?? 0);
+    let repliesCount = Number(row.replies_count ?? 0);
+    let reposts = Number(row.reposts ?? 0);
+    let quotes = Number(row.quotes ?? 0);
+
+    if (row.root_thread_id) {
+      try {
+        const insights = await fetchThreadsPostInsights(
+          String(row.root_thread_id),
+          "threads_catatancompany"
+        );
+        views = insights.views;
+        likes = insights.likes;
+        repliesCount = insights.replies;
+        reposts = insights.reposts;
+        quotes = insights.quotes;
+      } catch {
+        syncErrors += 1;
+      }
+    }
+
+    const score = Number(
+      (likes * 2 + repliesCount * 4 + reposts * 3 + quotes * 4 + views * 0.05).toFixed(2)
+    );
+
+    await sb
+      .from("threads_auto_posts")
+      .update({
+        views,
+        likes,
+        replies_count: repliesCount,
+        reposts,
+        quotes,
+        engagement_score: score,
+        metrics_synced_at: new Date().toISOString(),
+      })
+      .eq("id", row.id);
+
+    syncedPosts.push({
+      id: String(row.id),
+      pillar: String(row.pillar),
+      hook_pattern: row.hook_pattern ? String(row.hook_pattern) : null,
+      content_mode: String(row.content_mode),
+      cta_mode: String(row.cta_mode),
+      root_text: String(row.root_text),
+      views,
+      likes,
+      replies_count: repliesCount,
+      reposts,
+      quotes,
+      engagement_score: score,
+    });
+  }
+
+  // 2. Tandai top 25% sebagai winners (80/20 exploit pool)
+  const ranked = [...syncedPosts].sort((a, b) => b.engagement_score - a.engagement_score);
+  const winnerCount = ranked.length >= 3 ? Math.max(1, Math.ceil(ranked.length * 0.25)) : 0;
+  const winnerIds = new Set(ranked.slice(0, winnerCount).map((p) => p.id));
+
+  for (const p of syncedPosts) {
+    await sb
+      .from("threads_auto_posts")
+      .update({ is_winner: winnerIds.has(p.id) })
+      .eq("id", p.id);
+  }
+
+  const avgViews =
+    syncedPosts.length > 0
+      ? Number((syncedPosts.reduce((s, p) => s + p.views, 0) / syncedPosts.length).toFixed(1))
+      : 0;
+  const avgEngagement =
+    syncedPosts.length > 0
+      ? Number(
+          (syncedPosts.reduce((s, p) => s + p.engagement_score, 0) / syncedPosts.length).toFixed(2)
+        )
+      : 0;
+
+  // 3. Tangga KPI: naik 10-20% otomatis jika avgViews mencapai target
+  const kpiBefore = config.kpi_target_views;
+  let kpiAfter = kpiBefore;
+  let kpiLevel = config.kpi_level;
+  let kpiLeveledUp = false;
+  if (syncedPosts.length >= 3 && avgViews >= kpiBefore) {
+    kpiAfter = Math.round(kpiBefore * (1 + config.kpi_step_pct / 100));
+    kpiLevel += 1;
+    kpiLeveledUp = true;
+  }
+
+  // 4. Distilasi pola menang dengan Gemini
+  let winningPatterns = config.winning_patterns_json;
+  let reportSummary =
+    syncedPosts.length === 0
+      ? "Belum ada post @catatancompany yang dievaluasi."
+      : `Evaluasi ${periodType}: ${syncedPosts.length} post disinkronkan (rata-rata ${avgViews} views, skor ${avgEngagement}).${kpiLeveledUp ? ` KPI naik level ke ${kpiAfter} views!` : ""}`;
+
+  if (ranked.length >= 2 && process.env.GEMINI_API_KEY) {
+    try {
+      const topSnippet = ranked
+        .slice(0, 6)
+        .map(
+          (p, i) =>
+            `${i + 1}. [views:${p.views} likes:${p.likes} replies:${p.replies_count} pillar:${p.pillar} pattern:${p.hook_pattern || "-"}] ${p.root_text.replace(/\s+/g, " ").slice(0, 180)}`
+        )
+        .join("\n");
+
+      const evalPrompt = `
+Kamu adalah analis pertumbuhan akun Threads @catatancompany.
+Data ${ranked.length} post terakhir (diurutkan dari skor tertinggi):
+${topSnippet}
+
+Rata-rata views: ${avgViews} (Target KPI saat ini: ${kpiBefore}, ${kpiLeveledUp ? `TERCAPAI -> naik jadi ${kpiAfter}` : "belum tercapai"}).
+
+Buat:
+1. "winningPatterns": 3-5 pola spesifik yang layak ditiru untuk 80% konten berikutnya (masing-masing maks 90 karakter, bahasa Indonesia santai, TANPA em-dash).
+2. "reportSummary": ringkasan evaluasi 2-3 kalimat padat yang langsung bisa dieksekusi besok (TANPA em-dash, TANPA markdown bold).
+
+Kembalikan HANYA JSON valid:
+{
+  "winningPatterns": ["...", "..."],
+  "reportSummary": "..."
+}
+`.trim();
+
+      const parsed = await callGeminiJson<{
+        winningPatterns?: string[];
+        reportSummary?: string;
+      }>(evalPrompt);
+
+      if (Array.isArray(parsed.winningPatterns) && parsed.winningPatterns.length > 0) {
+        winningPatterns = parsed.winningPatterns
+          .map((x) => safeUnicode(String(x || "")).replace(/\u2014|\u2013/g, ",").trim())
+          .filter(Boolean)
+          .slice(0, 5);
+      }
+      if (parsed.reportSummary?.trim()) {
+        reportSummary = safeUnicode(parsed.reportSummary)
+          .replace(/\u2014|\u2013/g, ",")
+          .replace(/\*\*([^*]+)\*\*/g, "$1")
+          .trim();
+      }
+    } catch {
+      // Gunakan fallback summary jika Gemini gagal
+    }
+  }
+
+  await sb.from("threads_auto_evaluations").insert({
+    period_type: periodType,
+    period_date: periodDate,
+    posts_count: syncedPosts.length,
+    avg_views: avgViews,
+    avg_engagement: avgEngagement,
+    kpi_target_before: kpiBefore,
+    kpi_target_after: kpiAfter,
+    kpi_leveled_up: kpiLeveledUp,
+    top_winners_json: ranked.slice(0, winnerCount).map((w) => ({
+      id: w.id,
+      views: w.views,
+      likes: w.likes,
+      replies_count: w.replies_count,
+      pillar: w.pillar,
+      hook_pattern: w.hook_pattern,
+      preview: Array.from(w.root_text).slice(0, 140).join(""),
+    })),
+    winning_patterns_json: winningPatterns,
+    report_summary: reportSummary,
+  });
+
+  await sb
+    .from("threads_auto_config")
+    .update({
+      kpi_target_views: kpiAfter,
+      kpi_level: kpiLevel,
+      winning_patterns_json: winningPatterns,
+      last_evaluated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", 1);
+
+  return {
+    ok: true,
+    periodType,
+    periodDate,
+    postsCount: syncedPosts.length,
+    syncErrors,
+    avgViews,
+    avgEngagement,
+    kpiBefore,
+    kpiAfter,
+    kpiLevel,
+    kpiLeveledUp,
+    winnerCount,
+    winningPatterns,
+    reportSummary,
+  };
+}

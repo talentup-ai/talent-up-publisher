@@ -21,7 +21,12 @@ export interface ArticleDraft {
   tags: string[];
 }
 
-export type OAuthProvider = "meta" | "linkedin" | "tiktok" | "threads";
+export type OAuthProvider =
+  | "meta"
+  | "linkedin"
+  | "tiktok"
+  | "threads"
+  | "threads_catatancompany";
 
 export type PostType = "video" | "text" | "image";
 

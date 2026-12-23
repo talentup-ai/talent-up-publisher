@@ -1,0 +1,21 @@
+name: Catatan Company Threads Auto-Evaluate
+
+on:
+  schedule:
+    # Evaluasi harian jam 21:30 WIB (14:30 UTC) — sync insights, tandai 80/20 winners & tangga KPI
+    - cron: "30 14 * * *"
+  workflow_dispatch:
+
+jobs:
+  catatancompany-evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /api/cron/catatancompany-evaluate
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
+            exit 1
+          fi
+          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/catatancompany-evaluate?period=daily" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json"

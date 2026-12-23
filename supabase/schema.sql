@@ -20,7 +20,7 @@ INSERT INTO app_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 -- 2. Penyimpanan OAuth token terenkripsi (AES-256-GCM)
 CREATE TABLE IF NOT EXISTS oauth_tokens (
-  provider TEXT PRIMARY KEY CHECK (provider IN ('meta', 'linkedin', 'tiktok', 'threads')),
+  provider TEXT PRIMARY KEY CHECK (provider IN ('meta', 'linkedin', 'tiktok', 'threads', 'threads_catatancompany')),
   access_token_enc TEXT NOT NULL,
   refresh_token_enc TEXT,
   expires_at TIMESTAMPTZ,
@@ -100,7 +100,7 @@ BEGIN
   ALTER TABLE oauth_tokens DROP CONSTRAINT IF EXISTS oauth_tokens_provider_check;
   ALTER TABLE oauth_tokens
     ADD CONSTRAINT oauth_tokens_provider_check
-    CHECK (provider IN ('meta', 'linkedin', 'tiktok', 'threads'));
+    CHECK (provider IN ('meta', 'linkedin', 'tiktok', 'threads', 'threads_catatancompany'));
 EXCEPTION WHEN others THEN
   NULL;
 END $$;
@@ -157,6 +157,73 @@ CREATE TABLE IF NOT EXISTS threads_daily_digests (
 
 CREATE INDEX IF NOT EXISTS idx_threads_daily_digests_date ON threads_daily_digests (digest_date DESC);
 
+-- 8b. Autonomous Threads Agent (@catatancompany) — config, post log & metrik insights, evaluasi 80/20 & tangga KPI
+CREATE TABLE IF NOT EXISTS threads_auto_config (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  account_provider TEXT NOT NULL DEFAULT 'threads_catatancompany',
+  enabled BOOLEAN NOT NULL DEFAULT false,
+  daily_post_limit INTEGER NOT NULL DEFAULT 5 CHECK (daily_post_limit BETWEEN 1 AND 20),
+  soft_sell_ratio NUMERIC NOT NULL DEFAULT 0.2 CHECK (soft_sell_ratio BETWEEN 0 AND 1),
+  explore_ratio NUMERIC NOT NULL DEFAULT 0.2 CHECK (explore_ratio BETWEEN 0 AND 1),
+  bio_url TEXT NOT NULL DEFAULT 'https://nugrohoamdalportfolio.dpdns.org/bio/?utm_source=catatancompany&utm_medium=bio',
+  kpi_target_views INTEGER NOT NULL DEFAULT 700,
+  kpi_step_pct INTEGER NOT NULL DEFAULT 15 CHECK (kpi_step_pct BETWEEN 5 AND 50),
+  kpi_level INTEGER NOT NULL DEFAULT 1,
+  winning_patterns_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  strategy_notes TEXT NOT NULL DEFAULT '',
+  last_evaluated_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO threads_auto_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS threads_auto_posts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_date DATE NOT NULL,
+  slot_label TEXT,
+  pillar TEXT NOT NULL,
+  content_mode TEXT NOT NULL CHECK (content_mode IN ('exploit_80', 'explore_20')),
+  cta_mode TEXT NOT NULL CHECK (cta_mode IN ('organic', 'soft_sell')),
+  hook_pattern TEXT,
+  post_format TEXT NOT NULL DEFAULT 'single' CHECK (post_format IN ('single', 'chain')),
+  root_thread_id TEXT,
+  permalink TEXT,
+  root_text TEXT NOT NULL,
+  replies_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  views INTEGER NOT NULL DEFAULT 0,
+  likes INTEGER NOT NULL DEFAULT 0,
+  replies_count INTEGER NOT NULL DEFAULT 0,
+  reposts INTEGER NOT NULL DEFAULT 0,
+  quotes INTEGER NOT NULL DEFAULT 0,
+  engagement_score NUMERIC NOT NULL DEFAULT 0,
+  is_winner BOOLEAN NOT NULL DEFAULT false,
+  metrics_synced_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'failed')),
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_threads_auto_posts_date ON threads_auto_posts (post_date DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_threads_auto_posts_winner ON threads_auto_posts (is_winner, engagement_score DESC);
+
+CREATE TABLE IF NOT EXISTS threads_auto_evaluations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  period_type TEXT NOT NULL CHECK (period_type IN ('daily', 'weekly', 'monthly')),
+  period_date DATE NOT NULL,
+  posts_count INTEGER NOT NULL DEFAULT 0,
+  avg_views NUMERIC NOT NULL DEFAULT 0,
+  avg_engagement NUMERIC NOT NULL DEFAULT 0,
+  kpi_target_before INTEGER NOT NULL DEFAULT 700,
+  kpi_target_after INTEGER NOT NULL DEFAULT 700,
+  kpi_leveled_up BOOLEAN NOT NULL DEFAULT false,
+  top_winners_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  winning_patterns_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  report_summary TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_threads_auto_evals_date ON threads_auto_evaluations (period_date DESC, created_at DESC);
+
 -- 9. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oauth_tokens ENABLE ROW LEVEL SECURITY;
@@ -165,6 +232,9 @@ ALTER TABLE platform_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation_rules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE threads_daily_digests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE threads_auto_config ENABLE ROW LEVEL SECURITY;
+ALTER TABLE threads_auto_posts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE threads_auto_evaluations ENABLE ROW LEVEL SECURITY;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;

@@ -1,6 +1,6 @@
 import { getDecryptedOAuthToken } from "@/lib/supabase";
 import { splitIntoThreadChunks } from "@/lib/threads-utils";
-import type { PublishInput, PublishResult } from "@/lib/types";
+import type { OAuthProvider, PublishInput, PublishResult } from "@/lib/types";
 
 const THREADS_BASE = "https://graph.threads.net/v1.0";
 
@@ -121,17 +121,76 @@ async function createAndPublishContainer(params: {
   return publishThreadsContainer(params.userId, params.accessToken, creationId);
 }
 
+export interface ThreadsPostInsights {
+  views: number;
+  likes: number;
+  replies: number;
+  reposts: number;
+  quotes: number;
+}
+
+export async function fetchThreadsPostInsights(
+  threadId: string,
+  provider: OAuthProvider = "threads_catatancompany"
+): Promise<ThreadsPostInsights> {
+  const token = await getDecryptedOAuthToken(provider);
+  if (!token) {
+    throw new Error(`Akun ${provider} belum terhubung.`);
+  }
+
+  const metrics = "views,likes,replies,reposts,quotes";
+  const url = `${THREADS_BASE}/${encodeURIComponent(
+    threadId
+  )}/insights?metric=${metrics}&access_token=${encodeURIComponent(token.accessToken)}`;
+
+  const res = await fetch(url);
+  const data = (await res.json().catch(() => ({}))) as {
+    data?: Array<{
+      name?: string;
+      values?: Array<{ value?: number }>;
+      total_value?: { value?: number };
+    }>;
+    error?: { message?: string };
+  };
+
+  if (!res.ok) {
+    throw new Error(
+      `Gagal ambil insights Threads (${threadId}): ${data.error?.message || res.statusText}`
+    );
+  }
+
+  const out: ThreadsPostInsights = {
+    views: 0,
+    likes: 0,
+    replies: 0,
+    reposts: 0,
+    quotes: 0,
+  };
+
+  for (const item of data.data ?? []) {
+    const val = Number(item.values?.[0]?.value ?? item.total_value?.value ?? 0) || 0;
+    if (item.name === "views") out.views = val;
+    else if (item.name === "likes") out.likes = val;
+    else if (item.name === "replies") out.replies = val;
+    else if (item.name === "reposts") out.reposts = val;
+    else if (item.name === "quotes") out.quotes = val;
+  }
+
+  return out;
+}
+
 export async function publishThreadsChain(
-  messages: string[]
+  messages: string[],
+  provider: OAuthProvider = "threads"
 ): Promise<{ rootId: string; permalink?: string }> {
   const cleanMessages = messages.map((m) => m.trim()).filter(Boolean);
   if (cleanMessages.length === 0) {
     throw new Error("Minimal 1 teks utas diperlukan untuk Threads.");
   }
 
-  const token = await getDecryptedOAuthToken("threads");
+  const token = await getDecryptedOAuthToken(provider);
   if (!token) {
-    throw new Error("Akun Threads belum terhubung. Hubungkan di halaman Settings.");
+    throw new Error(`Akun Threads (${provider}) belum terhubung. Hubungkan di halaman Settings.`);
   }
 
   const threadsUserId = String(token.metadata.threads_user_id || "");

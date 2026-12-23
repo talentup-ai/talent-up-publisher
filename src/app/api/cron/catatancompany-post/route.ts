@@ -1,0 +1,27 @@
+import { NextResponse } from "next/server";
+import { isAuthenticated, verifyCronSecret } from "@/lib/auth";
+import { runCatatanCompanyPost } from "@/lib/catatancompany-engine";
+
+export const maxDuration = 60;
+
+export async function POST(request: Request) {
+  const authorizedByCron = verifyCronSecret(request.headers.get("authorization"));
+  const authorizedBySession = authorizedByCron ? true : await isAuthenticated();
+
+  if (!authorizedBySession) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const url = new URL(request.url);
+    const force = url.searchParams.get("force") === "1" && !authorizedByCron;
+    const result = await runCatatanCompanyPost({
+      force,
+      slotLabel: authorizedByCron ? "cron" : "manual",
+    });
+    return NextResponse.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Auto-post @catatancompany gagal.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

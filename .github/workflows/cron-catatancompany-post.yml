@@ -1,0 +1,22 @@
+name: Catatan Company Threads Auto-Post
+
+on:
+  schedule:
+    # Jalan tiap jam dari 07:00 s/d 22:00 WIB (00:00 s/d 15:00 UTC)
+    # Jumlah post aktual dibatasi oleh daily_post_limit di dashboard /catatancompany
+    - cron: "0 0-15 * * *"
+  workflow_dispatch:
+
+jobs:
+  catatancompany-post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /api/cron/catatancompany-post
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
+            exit 1
+          fi
+          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/catatancompany-post" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json"

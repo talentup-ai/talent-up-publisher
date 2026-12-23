@@ -120,7 +120,8 @@ export async function GET(
       const params = new URLSearchParams({
         client_id: appId,
         redirect_uri: redirectUri,
-        scope: "threads_basic,threads_content_publish,threads_manage_replies",
+        scope:
+          "threads_basic,threads_content_publish,threads_manage_replies,threads_manage_insights",
         response_type: "code",
         state,
       });
@@ -144,6 +145,18 @@ export async function GET(
   });
   if (tiktokCodeVerifier) {
     res.cookies.set("oauth_verifier_tiktok", tiktokCodeVerifier, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 600,
+    });
+  }
+  if (provider === "threads") {
+    const accountParam = reqUrl.searchParams.get("account");
+    const targetProvider =
+      accountParam === "catatancompany" ? "threads_catatancompany" : "threads";
+    res.cookies.set("oauth_threads_target", targetProvider, {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",

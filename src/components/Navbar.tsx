@@ -10,6 +10,7 @@ import {
   LogOut,
   PenSquare,
   Settings,
+  Sparkles,
   UploadCloud,
 } from "lucide-react";
 
@@ -17,6 +18,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Batch Video", icon: UploadCloud },
   { href: "/image", label: "Image & Carousel", icon: ImageIcon },
   { href: "/text", label: "Text Post", icon: PenSquare },
+  { href: "/catatancompany", label: "Auto Threads", icon: Sparkles },
   { href: "/automation", label: "Auto-Reply", icon: Bot },
   { href: "/queue", label: "Queue & History", icon: CalendarClock },
   { href: "/settings", label: "Settings & API", icon: Settings },

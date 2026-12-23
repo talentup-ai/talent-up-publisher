@@ -335,8 +335,13 @@ export async function GET(
         const threadsUserId = String(meData.id || shortData.user_id || "");
         const threadsUsername = meData.username || "";
 
+        const targetProvider =
+          cookieStore.get("oauth_threads_target")?.value === "threads_catatancompany"
+            ? "threads_catatancompany"
+            : "threads";
+
         await saveOAuthToken({
-          provider: "threads",
+          provider: targetProvider,
           accessToken: finalToken,
           expiresAt,
           accountName: threadsUsername ? `@${threadsUsername}` : meData.name || "Threads Account",
@@ -356,6 +361,9 @@ export async function GET(
     res.cookies.delete(`oauth_state_${provider}`);
     if (provider === "tiktok") {
       res.cookies.delete("oauth_verifier_tiktok");
+    }
+    if (provider === "threads") {
+      res.cookies.delete("oauth_threads_target");
     }
     return res;
   } catch (err) {

@@ -70,6 +70,12 @@ const PROVIDERS: Array<{
     subtitle: "Publish video & tulisan (otomatis terpecah jadi beberapa utas jika >500 karakter).",
     envHint: "THREADS_APP_ID & THREADS_APP_SECRET",
   },
+  {
+    id: "threads_catatancompany",
+    title: "Threads Auto — @catatancompany",
+    subtitle: "Akun kedua khusus konten karir/HR otomatis (80% menang / 20% eksperimen + Insights).",
+    envHint: "THREADS_APP_ID & THREADS_APP_SECRET",
+  },
 ];
 
 export function SettingsView() {
@@ -288,7 +294,13 @@ export function SettingsView() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {PROVIDERS.map((p) => {
           const conn = connections.find((c) => c.provider === p.id);
-          const envReady = Boolean(envConfigured[p.id]);
+          const envReady = Boolean(
+            p.id === "threads_catatancompany" ? envConfigured.threads : envConfigured[p.id]
+          );
+          const connectHref =
+            p.id === "threads_catatancompany"
+              ? "/api/oauth/threads/start?account=catatancompany"
+              : `/api/oauth/${p.id}/start`;
           return (
             <div
               key={p.id}
@@ -336,7 +348,7 @@ export function SettingsView() {
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <a
-                  href={`/api/oauth/${p.id}/start`}
+                  href={connectHref}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                     envReady
                       ? "bg-indigo-600 text-white hover:bg-indigo-700"
