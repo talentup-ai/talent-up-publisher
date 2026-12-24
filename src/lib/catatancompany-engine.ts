@@ -212,7 +212,7 @@ async function callGeminiJson<T>(prompt: string): Promise<T> {
   throw new Error(lastError);
 }
 
-async function sendTelegramReport(text: string): Promise<{ sent: boolean; error?: string }> {
+export async function sendTelegramReport(text: string): Promise<{ sent: boolean; error?: string }> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
   if (!token || !chatId) {
@@ -606,10 +606,11 @@ export async function runCatatanCompanyPost(options?: {
           igFeedResult = { ok: true, mediaId: ig.mediaId, permalink: ig.permalink };
         }
       } catch (igErr) {
-        igFeedResult = {
-          ok: false,
-          error: igErr instanceof Error ? igErr.message : "Auto-share IG Feed gagal.",
-        };
+        const igErrMsg = igErr instanceof Error ? igErr.message : "Auto-share IG Feed gagal.";
+        igFeedResult = { ok: false, error: igErrMsg };
+        await sendTelegramReport(
+          `ERROR IG Feed @catatancompany (${postDate})\nPost ID: ${inserted.id}\nDetail: ${igErrMsg}`
+        );
       }
     }
 
@@ -643,6 +644,12 @@ export async function runCatatanCompanyPost(options?: {
       status: "failed",
       error_message: message,
     });
+    await sendTelegramReport(
+      `ERROR Auto-Post Threads @catatancompany (${postDate} | slot ${options?.slotLabel || "cron"})\nPilar: ${generated.pillar}\nDetail: ${message}`
+    );
+    if (err && typeof err === "object") {
+      (err as { telegramNotified?: boolean }).telegramNotified = true;
+    }
     throw err;
   }
 }

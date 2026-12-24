@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated, verifyCronSecret } from "@/lib/auth";
-import { runCatatanCompanyPost } from "@/lib/catatancompany-engine";
+import { runCatatanCompanyPost, sendTelegramReport } from "@/lib/catatancompany-engine";
 
 export const maxDuration = 60;
 
@@ -23,6 +23,9 @@ export async function POST(request: Request) {
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Auto-post @catatancompany gagal.";
+    if (!(err && typeof err === "object" && (err as { telegramNotified?: boolean }).telegramNotified)) {
+      await sendTelegramReport(`ERROR Auto-Post @catatancompany\nDetail: ${message}`);
+    }
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

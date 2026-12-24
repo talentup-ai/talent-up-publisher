@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthenticated, verifyCronSecret } from "@/lib/auth";
 import {
   runCatatanCompanyEvaluation,
+  sendTelegramReport,
   type CatatanEvalPeriod,
 } from "@/lib/catatancompany-engine";
 
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Evaluasi @catatancompany gagal.";
+    await sendTelegramReport(`ERROR Evaluasi @catatancompany\nDetail: ${message}`);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
