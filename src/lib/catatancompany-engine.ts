@@ -270,14 +270,17 @@ ${config.strategy_notes || "- Fokus bangun kepercayaan & diskusi organik."}
 DAFTAR POST TERAKHIR (JANGAN ULANGI TOPIK/KALIMAT YANG MIRIP):
 ${recentHooksBlock || "- Belum ada."}
 
-ATURAN GAYA WAJIB:
+ATURAN GAYA & FORMAT WAJIB (SANGAT PENTING):
 1. Bahasa Indonesia ngobrol sehari-hari yang tajam, lugas, seperti orang dalam HR/dunia kerja (pakai "kamu", "kita", "nggak"/"ga", "udah", "dapet", "jobseeker", "apply").
-2. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
-3. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
-4. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y").
-5. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
-6. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
-7. Panjang setiap pesan di array "messages" maksimal 460 karakter.
+2. FORMAT SCANNABLE THREADS: WAJIB pecah teks jadi 3-4 paragraf pendek (1-2 kalimat per paragraf) yang dipisah baris kosong (\\n\\n). DILARANG menulis 1 blok paragraf panjang.
+3. HOOK TAJAM (ANTI-TEMPLATE): DILARANG membuka kalimat dengan "Sering heran...", "Pernah merasa...", "Pernah nggak...", "Banyak orang...", atau "Tahukah kamu...". Langsung masuk ke pernyataan tegas, peringatan, kontras tajam, atau situasi spesifik kantor.
+4. ANGKA & AKURASI HR: Tulis angka pakai digit natural (contoh: "10 MB", "2 MB", "2 minggu", "3 detik", BUKAN "sepuluh megabyte"). Pastikan fakta HR realistis (jangan klaim lebay yang gampang dibantah praktisi HR seperti "ATS pusing").
+5. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
+6. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
+7. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y").
+8. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
+9. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
+10. Panjang setiap pesan di array "messages" maksimal 460 karakter.
 
 Kembalikan HANYA JSON valid dengan format:
 {
