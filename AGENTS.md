@@ -46,7 +46,7 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 3. **Threads (`src/lib/publishers/threads.ts`, `src/lib/threads-utils.ts`, `src/lib/threads-digest.ts`):**
    - OAuth wajib menyertakan `threads_basic,threads_content_publish,threads_manage_replies`.
    - Tulisan >490 karakter otomatis dipecah (`splitIntoThreadChunks`) menjadi utas bersambung menggunakan `reply_to_id`.
-   - **Threads Daily Digest (`JustInCareer:`):** Jalan 1x/hari (~18:45–19:15 WIB; catatan: schedule GitHub Actions bisa bergeser saat antrean padat) via `.github/workflows/cron-threads-digest.yml` -> `POST /api/cron/threads-daily-digest` dengan tabel `threads_daily_digests`.
+   - **Threads Daily Digest (`JustInCareer:`):** Jalan 1x/hari (15:00 WIB / `0 8 * * *` UTC; catatan: schedule GitHub Actions bisa bergeser saat antrean padat) via `.github/workflows/cron-threads-digest.yml` -> `POST /api/cron/threads-daily-digest` dengan tabel `threads_daily_digests`.
      - Format: 1 Root Hook (`JustInCareer: ...` sesuai konteks tren, ditutup frasa santai seperti *"cus kita bahas"*) + 4–5 Reply bernomor (`1.`, `2.`, `3.`, ...) per poin (<=490 karakter/reply).
      - **Cross-post LinkedIn Otomatis (non-blocking):** Setelah utas Threads sukses tayang, `formatDigestForLinkedIn()` menggabungkan hook + reply dan mengganti kata `thread`/`threads` menjadi `LinkedIn`, lalu dipublish via `publishLinkedInTextPost()` (`LinkedIn-Version: 202602`).
      - Diksi paten Threads: pakai `jobseeker` (bukan "pencari kerja"), `info dari sosmed` (bukan "pesan singkat"), `in this economy` (bukan "peluang ini"), `cus kita bahas` (bukan "simak ringkasannya").

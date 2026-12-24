@@ -200,10 +200,10 @@ function buildDigestPrompt(params: {
 - JANGAN sertakan link apa pun.
 - CTA penutup WAJIB DIGABUNG di baris akhir reply TERAKHIR (JANGAN buat reply terpisah khusus CTA).`;
 
-  return `Kamu adalah kreator karir Indonesia di platform Threads yang dikenal dengan rubrik harian jam 7 malam bernama "JustInCareer".
+  return `Kamu adalah kreator karir Indonesia di platform Threads yang dikenal dengan rubrik harian jam 3 sore (15.00 WIB) bernama "JustInCareer".
 Hari ini: ${params.todayLabel}.
 
-SUMBER INFORMASI:
+SUMBER INFORMASI (prioritaskan berita terbaru dari malam/hari sebelumnya hingga pagi dan siang hari ini sebelum jam 15.00 WIB):
 ${newsBlock}
 
 TUGAS:

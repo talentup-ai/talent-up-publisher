@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS automation_logs (
 
 CREATE INDEX IF NOT EXISTS idx_automation_logs_created_at ON automation_logs (created_at DESC);
 
--- 8. Log & deduplikasi Threads Daily Digest otomatis (1x/hari jam 19:00 WIB)
+-- 8. Log & deduplikasi Threads Daily Digest otomatis (1x/hari jam 15:00 WIB)
 CREATE TABLE IF NOT EXISTS threads_daily_digests (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   digest_date DATE NOT NULL UNIQUE,

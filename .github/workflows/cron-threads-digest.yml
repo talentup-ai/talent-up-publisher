@@ -2,8 +2,8 @@ name: Talent Up Threads Daily Digest
 
 on:
   schedule:
-    # Jalan 1x sehari sekitar jam 18:45 - 19:15 WIB (11:45 UTC)
-    - cron: "45 11 * * *"
+    # Jalan 1x sehari sekitar jam 15:00 WIB (08:00 UTC)
+    - cron: "0 8 * * *"
   workflow_dispatch:
 
 jobs:
