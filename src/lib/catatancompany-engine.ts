@@ -397,9 +397,13 @@ export async function publishCatatanCompanyIgFeed(postId: string): Promise<{
     ? (post.replies_json as string[]).filter(Boolean)
     : [];
   const captionParts = [String(post.root_text || "").trim(), ...replyLines];
-  const caption = safeUnicode(
-    `${captionParts.join("\n\n")}\n\n#catatancompany #karirindonesia #duniakerja #hrindonesia #tipskarir`
-  ).slice(0, 2150);
+  const caption = Array.from(
+    safeUnicode(
+      `${captionParts.join("\n\n")}\n\n#catatancompany #karirindonesia #duniakerja #hrindonesia #tipskarir`
+    )
+  )
+    .slice(0, 2150)
+    .join("");
 
   const createRes = await fetch(`https://graph.facebook.com/v22.0/${igUserId}/media`, {
     method: "POST",

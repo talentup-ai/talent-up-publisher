@@ -376,6 +376,17 @@ export async function GET(
     return res;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Gagal menghubungkan OAuth.";
-    return NextResponse.redirect(`${appUrl}/settings?error=${encodeURIComponent(message)}`);
+    const errRes = NextResponse.redirect(`${appUrl}/settings?error=${encodeURIComponent(message)}`);
+    errRes.cookies.delete(`oauth_state_${provider}`);
+    if (provider === "tiktok") {
+      errRes.cookies.delete("oauth_verifier_tiktok");
+    }
+    if (provider === "threads") {
+      errRes.cookies.delete("oauth_threads_target");
+    }
+    if (provider === "meta") {
+      errRes.cookies.delete("oauth_meta_target");
+    }
+    return errRes;
   }
 }
