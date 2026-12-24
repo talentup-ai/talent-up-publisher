@@ -224,6 +224,15 @@ CREATE TABLE IF NOT EXISTS threads_auto_evaluations (
 
 CREATE INDEX IF NOT EXISTS idx_threads_auto_evals_date ON threads_auto_evaluations (period_date DESC, created_at DESC);
 
+-- 8c. Migrasi aman Tahap 1 (manual post sync, topic_tag, hipotesis 1 variabel, jangan diulang, followers & shadowban warning)
+ALTER TABLE threads_auto_config ADD COLUMN IF NOT EXISTS avoid_patterns_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE threads_auto_config ADD COLUMN IF NOT EXISTS last_followers_count INTEGER;
+ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS hypothesis TEXT;
+ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'auto';
+ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS topic_tag TEXT;
+ALTER TABLE threads_auto_evaluations ADD COLUMN IF NOT EXISTS followers_count INTEGER;
+ALTER TABLE threads_auto_evaluations ADD COLUMN IF NOT EXISTS shadowban_warning BOOLEAN NOT NULL DEFAULT false;
+
 -- 9. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oauth_tokens ENABLE ROW LEVEL SECURITY;

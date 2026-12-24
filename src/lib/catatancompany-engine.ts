@@ -1,4 +1,9 @@
-import { fetchThreadsPostInsights, publishThreadsChain } from "@/lib/publishers/threads";
+import {
+  fetchThreadsFollowersCount,
+  fetchThreadsPostInsights,
+  fetchThreadsUserPosts,
+  publishThreadsChain,
+} from "@/lib/publishers/threads";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { getJakartaDateString } from "@/lib/threads-digest";
 
@@ -25,6 +30,8 @@ export interface CatatanAutoConfig {
   kpi_step_pct: number;
   kpi_level: number;
   winning_patterns_json: string[];
+  avoid_patterns_json: string[];
+  last_followers_count: number | null;
   strategy_notes: string;
   last_evaluated_at: string | null;
   updated_at: string;
@@ -36,6 +43,7 @@ export interface GeneratedCatatanPost {
   ctaMode: CatatanCtaMode;
   hookPattern: string;
   topicTag: string;
+  hypothesis: string;
   postFormat: "single" | "chain";
   messages: string[];
 }
@@ -131,6 +139,8 @@ export async function getCatatanAutoConfig(): Promise<CatatanAutoConfig> {
       kpi_step_pct: 10,
       kpi_level: 1,
       winning_patterns_json: [],
+      avoid_patterns_json: [],
+      last_followers_count: null,
       strategy_notes: "",
       last_evaluated_at: null,
       updated_at: new Date().toISOString(),
@@ -142,6 +152,11 @@ export async function getCatatanAutoConfig(): Promise<CatatanAutoConfig> {
     winning_patterns_json: Array.isArray(data.winning_patterns_json)
       ? (data.winning_patterns_json as string[])
       : [],
+    avoid_patterns_json: Array.isArray(data.avoid_patterns_json)
+      ? (data.avoid_patterns_json as string[])
+      : [],
+    last_followers_count:
+      typeof data.last_followers_count === "number" ? data.last_followers_count : null,
     soft_sell_ratio: Number(data.soft_sell_ratio ?? 0.2),
     explore_ratio: Number(data.explore_ratio ?? 0.2),
   };
@@ -262,13 +277,16 @@ Audiens: jobseeker, karyawan Millennial & Gen Z Indonesia, sekaligus HR/manager 
 
 TUGAS: Tulis 1 post Threads siap publish (format "single" 1 pesan tajam ATAU "chain" 2-3 pesan pendek bersambung).
 
-MODE EKSPERIMEN: ${contentMode === "exploit_80" ? "EXPLOIT 80% — tiru gaya & pola hook yang terbukti menang, tapi pakai topik baru." : "EXPLORE 20% — uji sudut pandang, hook, atau ritme kalimat baru yang segar."}
+MODE EKSPERIMEN: ${contentMode === "exploit_80" ? "EXPLOIT 80% — tiru gaya & pola hook yang terbukti menang, tapi pakai topik baru." : "EXPLORE 20% — ubah SATU variabel saja (misal hook baru, format chain vs single, atau sudut pandang baru) dan tulis hipotesis singkatnya."}
 PILAR KONTEN: ${pillar}
 ARAHAN PILAR: ${PILLAR_BRIEFS[pillar]}
 MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL HALUS — beri insight bernilai dulu, lalu di kalimat terakhir ajak santai cek link di bio (${config.bio_url}). Boleh sebut komunitas Talent Up (digandeng Career Coach & HR Global + ketemu ordal) atau CareerCoach AI atau in-house training sesuai konteks. JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang memancing obrolan warga Threads."}
 
 POLA PEMENANG SAAT INI:
 ${config.winning_patterns_json.length > 0 ? config.winning_patterns_json.map((w) => `- ${w}`).join("\n") : "- Belum ada data pemenang, pakai pola tajam yang alami."}
+
+JANGAN DIULANG (POLA YANG TERBUKTI KURANG EFEKTIF):
+${config.avoid_patterns_json.length > 0 ? config.avoid_patterns_json.map((w) => `- ${w}`).join("\n") : "- Belum ada."}
 
 CONTOH POST PEMENANG SEBELUMNYA:
 ${winnersBlock || "- Belum ada."}
@@ -295,6 +313,7 @@ Kembalikan HANYA JSON valid dengan format:
 {
   "hookPattern": "salah satu dari: ${HOOK_PATTERNS.join(" | ")}",
   "topicTag": "1 topik/community Threads Bahasa Indonesia yang relevan (2-3 kata, TANPA tanda titik atau &, maks 30 karakter, contoh: ${PILLAR_DEFAULT_TOPIC_TAGS[pillar].join(" / ")})",
+  "hypothesis": "1 kalimat hipotesis singkat apa yang diuji/ditiru (maks 110 karakter)",
   "postFormat": "single" | "chain",
   "messages": ["pesan 1 (hook tajam)", "opsional pesan 2", "opsional pesan 3"]
 }
@@ -303,6 +322,7 @@ Kembalikan HANYA JSON valid dengan format:
   const parsed = await callGeminiJson<{
     hookPattern?: string;
     topicTag?: string;
+    hypothesis?: string;
     postFormat?: "single" | "chain";
     messages?: string[];
   }>(prompt);
@@ -328,6 +348,7 @@ Kembalikan HANYA JSON valid dengan format:
     ctaMode,
     hookPattern: (parsed.hookPattern || "Realita Kantor").trim().slice(0, 60),
     topicTag: rawTopicTag || "Karir",
+    hypothesis: safeUnicode(String(parsed.hypothesis || "")).replace(/\u2014|\u2013/g, ",").trim().slice(0, 140),
     postFormat: messages.length > 1 ? "chain" : "single",
     messages,
   };
@@ -358,6 +379,39 @@ export async function runCatatanCompanyPost(options?: {
       reason: `Batas harian (${config.daily_post_limit} post) untuk ${postDate} sudah tercapai.`,
       todayCount: todayCount ?? 0,
     };
+  }
+
+  // Guardrail anti-dobel: cegah posting jika ada post < 20 menit terakhir (DB atau live Threads)
+  if (!options?.force) {
+    const twentyMinAgo = Date.now() - 20 * 60 * 1000;
+    const { data: lastDbPost } = await sb
+      .from("threads_auto_posts")
+      .select("created_at")
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (lastDbPost?.created_at && new Date(lastDbPost.created_at).getTime() > twentyMinAgo) {
+      return {
+        ok: true,
+        skipped: true,
+        reason: "Cooldown 20 menit aktif (post terakhir di DB terlalu dekat).",
+      };
+    }
+
+    try {
+      const liveRecent = await fetchThreadsUserPosts("threads_catatancompany", 3);
+      if (liveRecent[0]?.timestamp && new Date(liveRecent[0].timestamp).getTime() > twentyMinAgo) {
+        return {
+          ok: true,
+          skipped: true,
+          reason: "Cooldown 20 menit aktif (terdeteksi post live < 20 menit di Threads).",
+        };
+      }
+    } catch {
+      // Abaikan jika gagal baca live list
+    }
   }
 
   const [{ count: totalPublished }, { data: recentRows }] = await Promise.all([
@@ -400,6 +454,9 @@ export async function runCatatanCompanyPost(options?: {
         content_mode: generated.contentMode,
         cta_mode: generated.ctaMode,
         hook_pattern: generated.hookPattern,
+        topic_tag: generated.topicTag,
+        hypothesis: generated.hypothesis || null,
+        source: "auto",
         post_format: generated.postFormat,
         root_thread_id: published.rootId,
         permalink: published.permalink ?? null,
@@ -448,6 +505,49 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
   const config = await getCatatanAutoConfig();
   const periodDate = getJakartaDateString();
 
+  // 0. Tarik 25 post terakhir langsung dari Threads API agar post MANUAL ikut dievaluasi & masuk pool 80%!
+  let manualSyncedCount = 0;
+  try {
+    const livePosts = await fetchThreadsUserPosts("threads_catatancompany", 25);
+    const liveIds = livePosts.map((p) => p.id);
+    if (liveIds.length > 0) {
+      const { data: existingRows } = await sb
+        .from("threads_auto_posts")
+        .select("root_thread_id")
+        .in("root_thread_id", liveIds);
+      const existingSet = new Set(
+        (existingRows ?? []).map((r) => String(r.root_thread_id || ""))
+      );
+
+      for (const lp of livePosts) {
+        if (!lp.id || existingSet.has(lp.id) || !lp.text.trim()) continue;
+        const postDateWib = getJakartaDateString(new Date(lp.timestamp));
+        await sb.from("threads_auto_posts").insert({
+          post_date: postDateWib,
+          slot_label: "manual-live",
+          pillar: "realita_kerja",
+          content_mode: "explore_20",
+          cta_mode: "organic",
+          hook_pattern: "Manual Owner Post",
+          source: "manual",
+          post_format: "single",
+          root_thread_id: lp.id,
+          permalink: lp.permalink ?? null,
+          root_text: safeUnicode(lp.text).trim().slice(0, 500),
+          replies_json: [],
+          status: "published",
+          created_at: lp.timestamp,
+        });
+        manualSyncedCount += 1;
+      }
+    }
+  } catch {
+    // Non-blocking: lanjut evaluasi dari data DB yang sudah ada
+  }
+
+  // Ambil jumlah followers terbaru (best-effort)
+  const followersCount = await fetchThreadsFollowersCount("threads_catatancompany");
+
   // 1. Sync metrik untuk post published 14 hari terakhir (maks 25 post agar aman di batas 60s)
   const sinceIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
   const { data: posts } = await sb
@@ -461,10 +561,14 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
   const syncedPosts: Array<{
     id: string;
     pillar: string;
+    slot_label: string | null;
+    source: string;
     hook_pattern: string | null;
     content_mode: string;
     cta_mode: string;
     root_text: string;
+    created_at: string;
+    ageHours: number;
     views: number;
     likes: number;
     replies_count: number;
@@ -500,6 +604,8 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
     const score = Number(
       (likes * 2 + repliesCount * 4 + reposts * 3 + quotes * 4 + views * 0.05).toFixed(2)
     );
+    const createdAtStr = String(row.created_at ?? new Date().toISOString());
+    const ageHours = (Date.now() - new Date(createdAtStr).getTime()) / (1000 * 60 * 60);
 
     await sb
       .from("threads_auto_posts")
@@ -517,10 +623,14 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
     syncedPosts.push({
       id: String(row.id),
       pillar: String(row.pillar),
+      slot_label: row.slot_label ? String(row.slot_label) : null,
+      source: String(row.source ?? "auto"),
       hook_pattern: row.hook_pattern ? String(row.hook_pattern) : null,
       content_mode: String(row.content_mode),
       cta_mode: String(row.cta_mode),
       root_text: String(row.root_text),
+      created_at: createdAtStr,
+      ageHours,
       views,
       likes,
       replies_count: repliesCount,
@@ -530,77 +640,129 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
     });
   }
 
-  // 2. Tandai top 25% sebagai winners (80/20 exploit pool)
-  const ranked = [...syncedPosts].sort((a, b) => b.engagement_score - a.engagement_score);
-  const winnerCount = ranked.length >= 3 ? Math.max(1, Math.ceil(ranked.length * 0.25)) : 0;
+  // 2. Filter post matang (umur >= 6 jam) untuk KPI, ranking winner, & deteksi shadowban
+  const maturePosts = syncedPosts.filter((p) => p.ageHours >= 6);
+  const evalPool = maturePosts.length > 0 ? maturePosts : syncedPosts;
+
+  const ranked = [...evalPool].sort((a, b) => b.engagement_score - a.engagement_score);
+  const winnerCount =
+    maturePosts.length >= 3 ? Math.max(1, Math.ceil(maturePosts.length * 0.25)) : 0;
   const winnerIds = new Set(ranked.slice(0, winnerCount).map((p) => p.id));
 
   for (const p of syncedPosts) {
-    await sb
-      .from("threads_auto_posts")
-      .update({ is_winner: winnerIds.has(p.id) })
-      .eq("id", p.id);
+    if (p.ageHours >= 6) {
+      await sb
+        .from("threads_auto_posts")
+        .update({ is_winner: winnerIds.has(p.id) })
+        .eq("id", p.id);
+    }
   }
 
+  // Deteksi shadowban: >= 6 post matang terbaru berturut-turut dengan views <= 5
+  const recentMature6 = [...maturePosts]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 6);
+  const shadowbanWarning =
+    recentMature6.length >= 6 && recentMature6.every((p) => p.views <= 5);
+
+  // Breakdown singkat per pilar & per slot (hanya post matang)
+  const pillarStats = new Map<string, { sumViews: number; count: number }>();
+  const slotStats = new Map<string, { sumViews: number; count: number }>();
+  for (const p of maturePosts) {
+    const ps = pillarStats.get(p.pillar) ?? { sumViews: 0, count: 0 };
+    ps.sumViews += p.views;
+    ps.count += 1;
+    pillarStats.set(p.pillar, ps);
+
+    const slotKey = p.slot_label || "other";
+    const ss = slotStats.get(slotKey) ?? { sumViews: 0, count: 0 };
+    ss.sumViews += p.views;
+    ss.count += 1;
+    slotStats.set(slotKey, ss);
+  }
+  const bestPillar = [...pillarStats.entries()]
+    .map(([k, v]) => ({ key: k, avg: Math.round(v.sumViews / v.count), count: v.count }))
+    .sort((a, b) => b.avg - a.avg)[0];
+  const bestSlot = [...slotStats.entries()]
+    .map(([k, v]) => ({ key: k, avg: Math.round(v.sumViews / v.count), count: v.count }))
+    .sort((a, b) => b.avg - a.avg)[0];
+
   const avgViews =
-    syncedPosts.length > 0
-      ? Number((syncedPosts.reduce((s, p) => s + p.views, 0) / syncedPosts.length).toFixed(1))
+    evalPool.length > 0
+      ? Number((evalPool.reduce((s, p) => s + p.views, 0) / evalPool.length).toFixed(1))
       : 0;
   const avgEngagement =
-    syncedPosts.length > 0
+    evalPool.length > 0
       ? Number(
-          (syncedPosts.reduce((s, p) => s + p.engagement_score, 0) / syncedPosts.length).toFixed(2)
+          (evalPool.reduce((s, p) => s + p.engagement_score, 0) / evalPool.length).toFixed(2)
         )
       : 0;
 
-  // 3. Tangga KPI: naik 10-20% otomatis jika avgViews mencapai target
+  // 3. Tangga KPI: naik 10% otomatis jika avgViews (post matang >= 6 jam) mencapai target
   const kpiBefore = config.kpi_target_views;
   let kpiAfter = kpiBefore;
   let kpiLevel = config.kpi_level;
   let kpiLeveledUp = false;
-  if (syncedPosts.length >= 3 && avgViews >= kpiBefore) {
+  if (maturePosts.length >= 3 && avgViews >= kpiBefore) {
     kpiAfter = Math.round(kpiBefore * (1 + config.kpi_step_pct / 100));
     kpiLevel += 1;
     kpiLeveledUp = true;
   }
 
-  // 4. Distilasi pola menang dengan Gemini
+  // 4. Distilasi pola menang & "Jangan Diulang" dengan Gemini
   let winningPatterns = config.winning_patterns_json;
+  let avoidPatterns = config.avoid_patterns_json;
   let reportSummary =
     syncedPosts.length === 0
       ? "Belum ada post @catatancompany yang dievaluasi."
-      : `Evaluasi ${periodType}: ${syncedPosts.length} post disinkronkan (rata-rata ${avgViews} views, skor ${avgEngagement}).${kpiLeveledUp ? ` KPI naik level ke ${kpiAfter} views!` : ""}`;
+      : `Evaluasi ${periodType}: ${syncedPosts.length} post disinkronkan (${maturePosts.length} matang >= 6 jam, rata-rata ${avgViews} views, skor ${avgEngagement}).${kpiLeveledUp ? ` KPI naik level ke ${kpiAfter} views!` : ""}`;
 
   if (ranked.length >= 2 && process.env.GEMINI_API_KEY) {
     try {
       const topSnippet = ranked
-        .slice(0, 6)
+        .slice(0, 5)
         .map(
           (p, i) =>
-            `${i + 1}. [views:${p.views} likes:${p.likes} replies:${p.replies_count} pillar:${p.pillar} pattern:${p.hook_pattern || "-"}] ${p.root_text.replace(/\s+/g, " ").slice(0, 180)}`
+            `${i + 1}. [${p.source}] [views:${p.views} likes:${p.likes} replies:${p.replies_count} pillar:${p.pillar} slot:${p.slot_label || "-"} pattern:${p.hook_pattern || "-"}] ${p.root_text.replace(/\s+/g, " ").slice(0, 170)}`
+        )
+        .join("\n");
+      const bottomSnippet = [...ranked]
+        .reverse()
+        .slice(0, 3)
+        .map(
+          (p, i) =>
+            `${i + 1}. [${p.source}] [views:${p.views} pillar:${p.pillar} pattern:${p.hook_pattern || "-"}] ${p.root_text.replace(/\s+/g, " ").slice(0, 140)}`
         )
         .join("\n");
 
       const evalPrompt = `
 Kamu adalah analis pertumbuhan akun Threads @catatancompany.
-Data ${ranked.length} post terakhir (diurutkan dari skor tertinggi):
+TOP post matang (umur >= 6 jam, diurutkan dari skor tertinggi):
 ${topSnippet}
 
-Rata-rata views: ${avgViews} (Target KPI saat ini: ${kpiBefore}, ${kpiLeveledUp ? `TERCAPAI -> naik jadi ${kpiAfter}` : "belum tercapai"}).
+BOTTOM post matang (performa terendah):
+${bottomSnippet}
+
+Rata-rata views: ${avgViews} (Target KPI: ${kpiBefore}, ${kpiLeveledUp ? `TERCAPAI -> naik jadi ${kpiAfter}` : "belum tercapai"}).
+Pilar terbaik: ${bestPillar ? `${bestPillar.key} (${bestPillar.avg} avg views)` : "-"}.
+Jam terbaik: ${bestSlot ? `${bestSlot.key} (${bestSlot.avg} avg views)` : "-"}.
 
 Buat:
-1. "winningPatterns": 3-5 pola spesifik yang layak ditiru untuk 80% konten berikutnya (masing-masing maks 90 karakter, bahasa Indonesia santai, TANPA em-dash).
-2. "reportSummary": ringkasan evaluasi 2-3 kalimat padat yang langsung bisa dieksekusi besok (TANPA em-dash, TANPA markdown bold).
+1. "winningPatterns": 3-5 pola spesifik yang layak ditiru untuk 80% konten berikutnya (maks 90 karakter per item, bahasa Indonesia santai, TANPA em-dash).
+2. "avoidPatterns": 1-3 pola/topik yang sebaiknya JANGAN diulang dulu berdasarkan bottom post (maks 90 karakter per item, TANPA em-dash).
+3. "reportSummary": ringkasan evaluasi 2-3 kalimat padat yang memisahkan fakta angka dan saran besok (TANPA em-dash, TANPA markdown bold).
 
 Kembalikan HANYA JSON valid:
 {
   "winningPatterns": ["...", "..."],
+  "avoidPatterns": ["..."],
   "reportSummary": "..."
 }
 `.trim();
 
       const parsed = await callGeminiJson<{
         winningPatterns?: string[];
+        avoidPatterns?: string[];
         reportSummary?: string;
       }>(evalPrompt);
 
@@ -609,6 +771,12 @@ Kembalikan HANYA JSON valid:
           .map((x) => safeUnicode(String(x || "")).replace(/\u2014|\u2013/g, ",").trim())
           .filter(Boolean)
           .slice(0, 5);
+      }
+      if (Array.isArray(parsed.avoidPatterns) && parsed.avoidPatterns.length > 0) {
+        avoidPatterns = parsed.avoidPatterns
+          .map((x) => safeUnicode(String(x || "")).replace(/\u2014|\u2013/g, ",").trim())
+          .filter(Boolean)
+          .slice(0, 3);
       }
       if (parsed.reportSummary?.trim()) {
         reportSummary = safeUnicode(parsed.reportSummary)
@@ -624,14 +792,17 @@ Kembalikan HANYA JSON valid:
   await sb.from("threads_auto_evaluations").insert({
     period_type: periodType,
     period_date: periodDate,
-    posts_count: syncedPosts.length,
+    posts_count: maturePosts.length,
     avg_views: avgViews,
     avg_engagement: avgEngagement,
     kpi_target_before: kpiBefore,
     kpi_target_after: kpiAfter,
     kpi_leveled_up: kpiLeveledUp,
+    followers_count: followersCount,
+    shadowban_warning: shadowbanWarning,
     top_winners_json: ranked.slice(0, winnerCount).map((w) => ({
       id: w.id,
+      source: w.source,
       views: w.views,
       likes: w.likes,
       replies_count: w.replies_count,
@@ -649,22 +820,45 @@ Kembalikan HANYA JSON valid:
       kpi_target_views: kpiAfter,
       kpi_level: kpiLevel,
       winning_patterns_json: winningPatterns,
+      avoid_patterns_json: avoidPatterns,
+      last_followers_count: followersCount ?? config.last_followers_count,
       last_evaluated_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
     .eq("id", 1);
 
+  const followerDiff =
+    followersCount !== null && config.last_followers_count !== null
+      ? followersCount - config.last_followers_count
+      : null;
+
   const tgLines = [
+    ...(shadowbanWarning
+      ? ["PERINGATAN SHADOWBAN: >= 6 post berturut-turut (umur >= 6 jam) views <= 5!", ""]
+      : []),
     `Laporan ${periodType.toUpperCase()} @catatancompany (${periodDate})`,
-    `Post dievaluasi: ${syncedPosts.length} | Avg Views: ${avgViews} | Avg Skor: ${avgEngagement}`,
+    `Post dicek: ${syncedPosts.length} (matang >=6 jam: ${maturePosts.length}${manualSyncedCount > 0 ? `, +${manualSyncedCount} manual baru` : ""})`,
+    `Avg Views: ${avgViews} | Avg Skor: ${avgEngagement}`,
+    ...(followersCount !== null
+      ? [
+          `Followers: ${followersCount}${
+            followerDiff !== null ? ` (${followerDiff >= 0 ? "+" : ""}${followerDiff})` : ""
+          }`,
+        ]
+      : []),
     kpiLeveledUp
       ? `KPI NAIK LEVEL: ${kpiBefore} -> ${kpiAfter} views (Level ${kpiLevel})`
       : `Target KPI: ${kpiAfter} views (Level ${kpiLevel})`,
+    ...(bestPillar ? [`Pilar Terbaik: ${bestPillar.key} (${bestPillar.avg} avg views)`] : []),
+    ...(bestSlot ? [`Jam Terbaik: ${bestSlot.key} (${bestSlot.avg} avg views)`] : []),
     "",
     `Ringkasan:\n${reportSummary}`,
   ];
   if (winningPatterns.length > 0) {
     tgLines.push("", "Pola Menang (80%):", ...winningPatterns.map((p) => `- ${p}`));
+  }
+  if (avoidPatterns.length > 0) {
+    tgLines.push("", "Jangan Diulang:", ...avoidPatterns.map((p) => `- ${p}`));
   }
   const telegram = await sendTelegramReport(tgLines.join("\n"));
 
@@ -673,6 +867,10 @@ Kembalikan HANYA JSON valid:
     periodType,
     periodDate,
     postsCount: syncedPosts.length,
+    maturePostsCount: maturePosts.length,
+    manualSyncedCount,
+    followersCount,
+    shadowbanWarning,
     syncErrors,
     avgViews,
     avgEngagement,
@@ -682,6 +880,7 @@ Kembalikan HANYA JSON valid:
     kpiLeveledUp,
     winnerCount,
     winningPatterns,
+    avoidPatterns,
     reportSummary,
     telegram,
   };

@@ -2,21 +2,35 @@ name: Catatan Company Threads Auto-Post
 
 on:
   schedule:
-    # Jalan tiap jam dari 07:00 s/d 22:00 WIB (00:00 s/d 15:00 UTC)
-    # Jumlah post aktual dibatasi oleh daily_post_limit di dashboard /catatancompany
-    - cron: "0 0-15 * * *"
+    # 5 slot prime time WIB (07:00, 11:00, 13:00, 17:30, 20:00 WIB)
+    - cron: "0 0 * * *"
+    - cron: "0 4 * * *"
+    - cron: "0 6 * * *"
+    - cron: "30 10 * * *"
+    - cron: "0 13 * * *"
   workflow_dispatch:
 
 jobs:
   catatancompany-post:
     runs-on: ubuntu-latest
     steps:
+      - name: Determine WIB slot label
+        id: slot
+        run: |
+          case "${{ github.event.schedule }}" in
+            "0 0 * * *") echo "label=07:00" >> $GITHUB_OUTPUT ;;
+            "0 4 * * *") echo "label=11:00" >> $GITHUB_OUTPUT ;;
+            "0 6 * * *") echo "label=13:00" >> $GITHUB_OUTPUT ;;
+            "30 10 * * *") echo "label=17:30" >> $GITHUB_OUTPUT ;;
+            "0 13 * * *") echo "label=20:00" >> $GITHUB_OUTPUT ;;
+            *) echo "label=manual" >> $GITHUB_OUTPUT ;;
+          esac
       - name: Trigger /api/cron/catatancompany-post
         run: |
           if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
             echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
             exit 1
           fi
-          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/catatancompany-post" \
+          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/catatancompany-post?slot=${{ steps.slot.outputs.label }}" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             -H "Content-Type: application/json"

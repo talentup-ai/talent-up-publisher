@@ -137,6 +137,90 @@ export interface ThreadsPostInsights {
   quotes: number;
 }
 
+export interface ThreadsUserPostItem {
+  id: string;
+  text: string;
+  timestamp: string;
+  permalink?: string;
+  mediaType?: string;
+}
+
+export async function fetchThreadsUserPosts(
+  provider: OAuthProvider = "threads_catatancompany",
+  limit = 25
+): Promise<ThreadsUserPostItem[]> {
+  const token = await getDecryptedOAuthToken(provider);
+  if (!token) {
+    throw new Error(`Akun ${provider} belum terhubung.`);
+  }
+  const threadsUserId = String(token.metadata.threads_user_id || "");
+  if (!threadsUserId) {
+    throw new Error(`Threads User ID tidak ditemukan untuk ${provider}.`);
+  }
+
+  const safeLimit = Math.max(1, Math.min(50, limit));
+  const url = `${THREADS_BASE}/${encodeURIComponent(
+    threadsUserId
+  )}/threads?fields=id,text,timestamp,permalink,media_type&limit=${safeLimit}&access_token=${encodeURIComponent(
+    token.accessToken
+  )}`;
+
+  const res = await fetch(url);
+  const data = (await res.json().catch(() => ({}))) as {
+    data?: Array<{
+      id?: string;
+      text?: string;
+      timestamp?: string;
+      permalink?: string;
+      media_type?: string;
+    }>;
+    error?: { message?: string };
+  };
+
+  if (!res.ok) {
+    throw new Error(
+      `Gagal ambil daftar post Threads (${provider}): ${data.error?.message || res.statusText}`
+    );
+  }
+
+  return (data.data ?? [])
+    .filter((p) => Boolean(p.id))
+    .map((p) => ({
+      id: String(p.id),
+      text: String(p.text ?? ""),
+      timestamp: String(p.timestamp ?? new Date().toISOString()),
+      permalink: p.permalink ? String(p.permalink) : undefined,
+      mediaType: p.media_type ? String(p.media_type) : undefined,
+    }));
+}
+
+export async function fetchThreadsFollowersCount(
+  provider: OAuthProvider = "threads_catatancompany"
+): Promise<number | null> {
+  try {
+    const token = await getDecryptedOAuthToken(provider);
+    if (!token) return null;
+    const threadsUserId = String(token.metadata.threads_user_id || "");
+    if (!threadsUserId) return null;
+
+    const url = `${THREADS_BASE}/${encodeURIComponent(
+      threadsUserId
+    )}/threads_insights?metric=followers_count&access_token=${encodeURIComponent(
+      token.accessToken
+    )}`;
+    const res = await fetch(url);
+    const data = (await res.json().catch(() => ({}))) as {
+      data?: Array<{ name?: string; total_value?: { value?: number }; values?: Array<{ value?: number }> }>;
+    };
+    if (!res.ok) return null;
+    const item = (data.data ?? []).find((d) => d.name === "followers_count");
+    if (!item) return null;
+    return Number(item.total_value?.value ?? item.values?.[0]?.value ?? 0) || 0;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchThreadsPostInsights(
   threadId: string,
   provider: OAuthProvider = "threads_catatancompany"

@@ -15,9 +15,10 @@ export async function POST(request: Request) {
   try {
     const url = new URL(request.url);
     const force = url.searchParams.get("force") === "1" && !authorizedByCron;
+    const slotParam = url.searchParams.get("slot")?.trim() || undefined;
     const result = await runCatatanCompanyPost({
       force,
-      slotLabel: authorizedByCron ? "cron" : "manual",
+      slotLabel: slotParam || (authorizedByCron ? "cron" : "manual"),
     });
     return NextResponse.json(result);
   } catch (err) {
