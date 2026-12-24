@@ -66,8 +66,60 @@ const ORGANIC_PILLARS: CatatanPillar[] = [
   "realita_kerja",
   "tips_karir_cv",
   "bocoran_hr",
+  "realita_kerja",
   "leadership_tim",
 ];
+
+// Bank Topik 40 ide terkurasi (32 B2C : 8 B2B ringan = 80% / 20%)
+const TOPIC_BANK_40: Array<{ id: string; pillar: CatatanPillar; topic: string }> = [
+  // realita_kerja (11)
+  { id: "rk-01", pillar: "realita_kerja", topic: "Meeting 1 jam yang sebenarnya cukup lewat chat 3 baris" },
+  { id: "rk-02", pillar: "realita_kerja", topic: "Tanda kamu bukan malas, tapi udah kehabisan energi karena kerjaan nggak jelas prioritasnya" },
+  { id: "rk-03", pillar: "realita_kerja", topic: "Dilema dapat bos baik tapi gaji stagnan vs gaji besar tapi lingkungan bikin stres" },
+  { id: "rk-04", pillar: "realita_kerja", topic: "Kenapa budaya 'fast response jam 9 malam' pelan-pelan bikin orang bagus resign diam-diam" },
+  { id: "rk-05", pillar: "realita_kerja", topic: "Beda antara kerja keras yang dihargai dan kerja keras yang cuma nambah beban kerjaan" },
+  { id: "rk-06", pillar: "realita_kerja", topic: "Momen paling canggung pas pindah kerja: ketemu mantan rekan atau atasan di tempat baru" },
+  { id: "rk-07", pillar: "realita_kerja", topic: "Gaji naik tapi gaya hidup ikutan naik, ujung-ujungnya akhir bulan tetap mepet" },
+  { id: "rk-08", pillar: "realita_kerja", topic: "Sinyal kalau kantor kamu sebenarnya lagi butuh orang baru tapi nggak mau nambah headcount" },
+  { id: "rk-09", pillar: "realita_kerja", topic: "Kerja remote kelihatannya santai, padahal batas jam kerja sering hilang total" },
+  { id: "rk-10", pillar: "realita_kerja", topic: "Kenapa karyawan yang paling pendiam kadang justru yang paling duluan kirim lamaran ke luar" },
+  { id: "rk-11", pillar: "realita_kerja", topic: "Cara tetap waras waktu kerja bareng rekan yang hobi lempar tanggung jawab di grup" },
+  // tips_karir_cv (11)
+  { id: "tc-01", pillar: "tips_karir_cv", topic: "Ukuran file CV PDF ideal dan penamaan file yang rapi biar nggak dilewat rekruter" },
+  { id: "tc-02", pillar: "tips_karir_cv", topic: "Cara nulis pengalaman organisasi atau freelance biar tetap kebaca relevan buat fresh graduate" },
+  { id: "tc-03", pillar: "tips_karir_cv", topic: "Struktur 3 kalimat email lamaran yang bikin rekruter langsung klik attachment CV-mu" },
+  { id: "tc-04", pillar: "tips_karir_cv", topic: "Cara jawab 'kenapa resign dari kantor sebelumnya?' tanpa terdengar menjelekkan tempat lama" },
+  { id: "tc-05", pillar: "tips_karir_cv", topic: "Cara jawab pertanyaan 'kelebihan dan kekuranganmu apa?' biar nggak terdengar klise" },
+  { id: "tc-06", pillar: "tips_karir_cv", topic: "Trik menyusun ulang bagian ringkasan profil di CV pakai kata kunci dari lowongan" },
+  { id: "tc-07", pillar: "tips_karir_cv", topic: "Strategi pindah jalur karir lewat portofolio kecil 1 halaman daripada cuma nebar CV" },
+  { id: "tc-08", pillar: "tips_karir_cv", topic: "Cara follow-up hasil interview lewat email/WA setelah 5 hari kerja tanpa terlihat maksa" },
+  { id: "tc-09", pillar: "tips_karir_cv", topic: "Kesalahan LinkedIn paling sering: headline cuma 'Looking for opportunities' tanpa keahlian" },
+  { id: "tc-10", pillar: "tips_karir_cv", topic: "Cara siapin 3 pertanyaan cerdas di akhir interview biar kamu kelihatan serius dan matang" },
+  { id: "tc-11", pillar: "tips_karir_cv", topic: "Beda CV desain ramai vs CV simpel 1 kolom saat dibaca rekruter lewat HP" },
+  // bocoran_hr (10)
+  { id: "bh-01", pillar: "bocoran_hr", topic: "Hal pertama yang dilihat rekruter dalam 10 detik pertama saat membuka CV kandidat" },
+  { id: "bh-02", pillar: "bocoran_hr", topic: "Kenapa kandidat yang jago teknis tetap bisa gagal di tahap interview user" },
+  { id: "bh-03", pillar: "bocoran_hr", topic: "Cara wajar menanyakan range gaji saat dihubungi HR tanpa langsung dicoret" },
+  { id: "bh-04", pillar: "bocoran_hr", topic: "Red flag kecil saat interview user yang sebenarnya nunjukin budaya tim kurang sehat" },
+  { id: "bh-05", pillar: "bocoran_hr", topic: "Kenapa HR kadang nggak sempat kabari semua pelamar yang belum lolos tahap awal" },
+  { id: "bh-06", pillar: "bocoran_hr", topic: "Perbedaan cara HR menilai job hopper yang naik peran vs yang cuma pindah tanpa arah" },
+  { id: "bh-07", pillar: "bocoran_hr", topic: "Kenapa mengirim lamaran ke 5 posisi berbeda di 1 perusahaan yang sama justru bikin bingung HR" },
+  { id: "bh-08", pillar: "bocoran_hr", topic: "Cara baca kalimat 'kami mencari kandidat yang tahan banting' di iklan lowongan kerja" },
+  { id: "bh-09", pillar: "bocoran_hr", topic: "Kapan waktu paling realistis buat nego gaji naik saat baru dapat offering letter" },
+  { id: "bh-10", pillar: "bocoran_hr", topic: "Kesalahan kandidat waktu reference check: nggak konfirmasi dulu ke mantan atasan" },
+  // leadership_tim (8 — B2B ringan)
+  { id: "lt-01", pillar: "leadership_tim", topic: "Atasan yang baik bukan yang paling jago ngerjain semua, tapi yang jelas ngasih ekspektasi" },
+  { id: "lt-02", pillar: "leadership_tim", topic: "Kenapa feedback yang ditunda sampai evaluasi tahunan bikin tim makin bingung dan demotivasi" },
+  { id: "lt-03", pillar: "leadership_tim", topic: "Beda leader yang delegasi tugas vs leader yang cuma lempar kerjaan tanpa konteks" },
+  { id: "lt-04", pillar: "leadership_tim", topic: "Kenapa 1-on-1 singkat 15 menit rutin lebih efektif daripada rapat tim besar 2 jam" },
+  { id: "lt-05", pillar: "leadership_tim", topic: "Tanda paling jelas sebuah tim butuh perbaikan komunikasi, bukan nambah jam lembur" },
+  { id: "lt-06", pillar: "leadership_tim", topic: "Cara menegur anggota tim yang performanya turun tanpa menjatuhkan harga dirinya di depan umum" },
+  { id: "lt-07", pillar: "leadership_tim", topic: "Kenapa promosi orang paling jago teknis jadi manager sering gagal kalau nggak dibekali skill people" },
+  { id: "lt-08", pillar: "leadership_tim", topic: "Kebiasaan simpel di 5 menit awal rapat yang bikin diskusi tim lebih fokus dan cepat kelar" },
+];
+
+const SENSITIVE_COMMENT_REGEX =
+  /(harga|biaya|tarif|bayar|budget|coaching|training|in[- ]?house|hukum|\buu\b|phk|pesangon|gugat|somasi|disnaker|selingkuh|affair|pelecehan|kasus|\bdm\b|\bwa\b|whatsapp|hubungi|kontak|penipuan|scam|bodong|goblok|tolol|bego)/i;
 
 const PILLAR_BRIEFS: Record<CatatanPillar, string> = {
   realita_kerja:
@@ -267,7 +319,27 @@ export async function generateCatatanCompanyPost(
 
   const pillar: CatatanPillar = isSoftSell
     ? "soft_sell_bio"
-    : ORGANIC_PILLARS[(todayCount + Math.floor(Math.random() * ORGANIC_PILLARS.length)) % ORGANIC_PILLARS.length];
+    : ORGANIC_PILLARS[sequenceIndex % ORGANIC_PILLARS.length];
+
+  // Pilih topik dari Bank Topik 40 (rotasi anti-repetisi tanpa migrasi SQL)
+  const usedCorpus = recentPosts.map((p) => p.root_text.toLowerCase()).join(" | ");
+  const pillarPool = TOPIC_BANK_40.filter((t) =>
+    pillar === "soft_sell_bio" ? true : t.pillar === pillar
+  );
+  const unusedInPillar = pillarPool.filter((t) => {
+    const words = t.topic
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length >= 5)
+      .slice(0, 3);
+    if (words.length === 0) return true;
+    const hitCount = words.filter((w) => usedCorpus.includes(w)).length;
+    return hitCount < 2;
+  });
+  const selectedTopic =
+    (unusedInPillar.length > 0
+      ? unusedInPillar[sequenceIndex % unusedInPillar.length]
+      : pillarPool[sequenceIndex % Math.max(1, pillarPool.length)]) ?? TOPIC_BANK_40[0];
 
   const recentHooksBlock = recentPosts
     .slice(0, 12)
@@ -288,6 +360,7 @@ TUGAS: Tulis 1 post Threads siap publish (format "single" 1 pesan tajam ATAU "ch
 
 MODE EKSPERIMEN: ${contentMode === "exploit_80" ? "EXPLOIT 80% — tiru gaya & pola hook yang terbukti menang, tapi pakai topik baru." : "EXPLORE 20% — ubah SATU variabel saja (misal hook baru, format chain vs single, atau sudut pandang baru) dan tulis hipotesis singkatnya."}
 PILAR KONTEN: ${pillar}
+TOPIK TERPILIH (BANK TOPIK 40): ${selectedTopic.topic}
 ARAHAN PILAR: ${PILLAR_BRIEFS[pillar]}
 MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL HALUS — beri insight bernilai dulu, lalu di kalimat terakhir ajak santai cek link di bio (${config.bio_url}). Boleh sebut komunitas Talent Up (digandeng Career Coach & HR Global + ketemu ordal) atau CareerCoach AI atau in-house training sesuai konteks. JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang memancing obrolan warga Threads."}
 
@@ -999,29 +1072,46 @@ Kembalikan HANYA JSON valid:
     })
     .eq("id", 1);
 
-  // 5. Auto-reply maks 10 komentar dari 3 hari terakhir (khusus evaluasi harian, non-blocking)
+  // 5. Auto-reply maks 10 komentar ringan (chill + emoji) & teruskan komentar sensitif ke Telegram
   let autoRepliedCount = 0;
+  const sensitiveAlerts: Array<{ username: string; text: string; postUrl: string }> = [];
   if (periodType === "daily" && process.env.GEMINI_API_KEY) {
     const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000;
     const recentForReplies = syncedPosts
       .filter((p) => new Date(p.created_at).getTime() >= threeDaysAgo && Boolean(p.id))
       .slice(0, 8);
     const dbMap = new Map(
-      (posts ?? []).map((r) => [String(r.id), String(r.root_thread_id || "")])
+      (posts ?? []).map((r) => [
+        String(r.id),
+        { rootId: String(r.root_thread_id || ""), permalink: String(r.permalink || "") },
+      ])
     );
 
     const candidates: Array<{ commentId: string; username: string; text: string; postText: string }> = [];
     for (const p of recentForReplies) {
       if (candidates.length >= 10) break;
-      const rootThreadId = dbMap.get(p.id);
-      if (!rootThreadId) continue;
-      const replies = await fetchThreadsReplies(rootThreadId, "threads_catatancompany");
+      const meta = dbMap.get(p.id);
+      if (!meta?.rootId) continue;
+      const replies = await fetchThreadsReplies(meta.rootId, "threads_catatancompany");
       for (const rep of replies) {
-        if (candidates.length >= 10) break;
         if (rep.isOwnedByMe) continue;
         // Cek apakah kita sudah pernah membalas komentar ini (ground truth dari API)
         const subReplies = await fetchThreadsReplies(rep.id, "threads_catatancompany");
         if (subReplies.some((sr) => sr.isOwnedByMe)) continue;
+
+        // Filter komentar sensitif / potensi leads -> kirim ke Telegram untuk dibalas manual
+        if (SENSITIVE_COMMENT_REGEX.test(rep.text)) {
+          if (sensitiveAlerts.length < 10) {
+            sensitiveAlerts.push({
+              username: rep.username,
+              text: rep.text.slice(0, 220),
+              postUrl: meta.permalink || "-",
+            });
+          }
+          continue;
+        }
+
+        if (candidates.length >= 10) break;
         candidates.push({
           commentId: rep.id,
           username: rep.username,
@@ -1034,10 +1124,12 @@ Kembalikan HANYA JSON valid:
     if (candidates.length > 0) {
       try {
         const replyPrompt = `
-Kamu mengelola akun Threads @catatancompany (HR & Karir, santai & solutif).
-Balas komentar audiens berikut secara singkat (1-2 kalimat natural, maks 200 karakter).
+Kamu mengelola akun Threads @catatancompany (HR & Karir, santai & empatik).
+Balas komentar audiens berikut secara SINGKAT dan CHILL (1 kalimat santai, maks 160 karakter).
 ATURAN:
-- Bahasa Indonesia akrab, sopan, hangat.
+- Tidak perlu bahas konteks terlalu detail. Cukup beri empati/reaksi hangat yang bikin mereka pengen balas lagi.
+- BOLEH pakai 1 emoji relevan (misalnya ketawa 😅/🤣, tangan 🙌/🙏/🤝, atau senyum 😊).
+- Bahasa Indonesia ngobrol santai.
 - TANPA em-dash/en-dash, TANPA markdown bold/italic.
 - TANPA sebut harga, TANPA janji hasil instan, TANPA link jualan.
 
@@ -1059,7 +1151,7 @@ Kembalikan HANYA JSON valid:
             .replace(/\u2014|\u2013/g, ",")
             .replace(/\*\*([^*]+)\*\*/g, "$1")
             .trim()
-            .slice(0, 240);
+            .slice(0, 200);
           if (!cid || !validIds.has(cid) || !txt) continue;
           try {
             await replyToThreadsComment(cid, txt, "threads_catatancompany");
@@ -1071,6 +1163,28 @@ Kembalikan HANYA JSON valid:
       } catch {
         // Non-blocking
       }
+    }
+  }
+
+  // 6. Usulan KPI Naik Kelas (khusus evaluasi bulanan: jika 3 evaluasi mingguan terakhir tercapai)
+  let kpiUpgradeProposal: string | null = null;
+  if (periodType === "monthly") {
+    const { data: recentWeeks } = await sb
+      .from("threads_auto_evaluations")
+      .select("avg_views, kpi_target_before, kpi_leveled_up")
+      .eq("period_type", "weekly")
+      .order("created_at", { ascending: false })
+      .limit(3);
+
+    if (
+      recentWeeks &&
+      recentWeeks.length >= 3 &&
+      recentWeeks.every(
+        (w) => Boolean(w.kpi_leveled_up) || Number(w.avg_views ?? 0) >= Number(w.kpi_target_before ?? 0)
+      )
+    ) {
+      kpiUpgradeProposal =
+        "Target views stabil tercapai 3 minggu berturut-turut! Usulan AI (menunggu persetujuanmu): mulai tambahkan KPI naik kelas ke followers baru, klik link bio, atau leads coaching/training.";
     }
   }
 
@@ -1108,6 +1222,16 @@ Kembalikan HANYA JSON valid:
   if (avoidPatterns.length > 0) {
     tgLines.push("", "Jangan Diulang:", ...avoidPatterns.map((p) => `- ${p}`));
   }
+  if (sensitiveAlerts.length > 0) {
+    tgLines.push(
+      "",
+      `KOMENTAR SENSITIF / LEADS (balas manual, ${sensitiveAlerts.length}):`,
+      ...sensitiveAlerts.map((a) => `- @${a.username}: "${a.text}" (${a.postUrl})`)
+    );
+  }
+  if (kpiUpgradeProposal) {
+    tgLines.push("", "USULAN KPI NAIK KELAS:", kpiUpgradeProposal);
+  }
   const telegram = await sendTelegramReport(tgLines.join("\n"));
 
   return {
@@ -1128,6 +1252,8 @@ Kembalikan HANYA JSON valid:
     kpiLeveledUp,
     winnerCount,
     autoRepliedCount,
+    sensitiveAlertsCount: sensitiveAlerts.length,
+    kpiUpgradeProposal,
     winningPatterns,
     avoidPatterns,
     reportSummary,
