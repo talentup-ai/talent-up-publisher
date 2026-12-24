@@ -167,8 +167,13 @@ export async function GET(
           .filter(Boolean)
           .join(" • ") || "Meta Connected";
 
+        const targetMetaProvider =
+          cookieStore.get("oauth_meta_target")?.value === "meta_catatancompany"
+            ? "meta_catatancompany"
+            : "meta";
+
         await saveOAuthToken({
-          provider: "meta",
+          provider: targetMetaProvider,
           accessToken: finalToken,
           expiresAt,
           accountName,
@@ -364,6 +369,9 @@ export async function GET(
     }
     if (provider === "threads") {
       res.cookies.delete("oauth_threads_target");
+    }
+    if (provider === "meta") {
+      res.cookies.delete("oauth_meta_target");
     }
     return res;
   } catch (err) {

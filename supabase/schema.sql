@@ -20,7 +20,7 @@ INSERT INTO app_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 -- 2. Penyimpanan OAuth token terenkripsi (AES-256-GCM)
 CREATE TABLE IF NOT EXISTS oauth_tokens (
-  provider TEXT PRIMARY KEY CHECK (provider IN ('meta', 'linkedin', 'tiktok', 'threads', 'threads_catatancompany')),
+  provider TEXT PRIMARY KEY CHECK (provider IN ('meta', 'meta_catatancompany', 'linkedin', 'tiktok', 'threads', 'threads_catatancompany')),
   access_token_enc TEXT NOT NULL,
   refresh_token_enc TEXT,
   expires_at TIMESTAMPTZ,
@@ -100,7 +100,7 @@ BEGIN
   ALTER TABLE oauth_tokens DROP CONSTRAINT IF EXISTS oauth_tokens_provider_check;
   ALTER TABLE oauth_tokens
     ADD CONSTRAINT oauth_tokens_provider_check
-    CHECK (provider IN ('meta', 'linkedin', 'tiktok', 'threads', 'threads_catatancompany'));
+    CHECK (provider IN ('meta', 'meta_catatancompany', 'linkedin', 'tiktok', 'threads', 'threads_catatancompany'));
 EXCEPTION WHEN others THEN
   NULL;
 END $$;
@@ -232,6 +232,13 @@ ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEF
 ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS topic_tag TEXT;
 ALTER TABLE threads_auto_evaluations ADD COLUMN IF NOT EXISTS followers_count INTEGER;
 ALTER TABLE threads_auto_evaluations ADD COLUMN IF NOT EXISTS shadowban_warning BOOLEAN NOT NULL DEFAULT false;
+
+-- 8d. Auto-share kartu Threads Newsprint & Brick -> Instagram Feed @catatancompany (maks 2/hari default)
+ALTER TABLE threads_auto_config ADD COLUMN IF NOT EXISTS ig_feed_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE threads_auto_config ADD COLUMN IF NOT EXISTS ig_daily_limit INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS ig_media_id TEXT;
+ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS ig_permalink TEXT;
+ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS ig_posted_at TIMESTAMPTZ;
 
 -- 9. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;

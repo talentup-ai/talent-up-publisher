@@ -23,6 +23,7 @@ export interface ArticleDraft {
 
 export type OAuthProvider =
   | "meta"
+  | "meta_catatancompany"
   | "linkedin"
   | "tiktok"
   | "threads"

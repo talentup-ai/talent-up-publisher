@@ -76,6 +76,12 @@ const PROVIDERS: Array<{
     subtitle: "Akun kedua khusus konten karir/HR otomatis (80% menang / 20% eksperimen + Insights).",
     envHint: "THREADS_APP_ID & THREADS_APP_SECRET",
   },
+  {
+    id: "meta_catatancompany",
+    title: "Meta Auto — @catatancompany (IG Feed)",
+    subtitle: "Hubungkan Facebook Page Catatan Company yang terhubung ke IG Business/Creator @catatancompany.",
+    envHint: "META_APP_ID & META_APP_SECRET",
+  },
 ];
 
 export function SettingsView() {
@@ -295,11 +301,17 @@ export function SettingsView() {
         {PROVIDERS.map((p) => {
           const conn = connections.find((c) => c.provider === p.id);
           const envReady = Boolean(
-            p.id === "threads_catatancompany" ? envConfigured.threads : envConfigured[p.id]
+            p.id === "threads_catatancompany"
+              ? envConfigured.threads
+              : p.id === "meta_catatancompany"
+              ? envConfigured.meta
+              : envConfigured[p.id]
           );
           const connectHref =
             p.id === "threads_catatancompany"
               ? "/api/oauth/threads/start?account=catatancompany"
+              : p.id === "meta_catatancompany"
+              ? "/api/oauth/meta/start?account=catatancompany"
               : `/api/oauth/${p.id}/start`;
           return (
             <div

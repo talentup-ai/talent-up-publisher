@@ -10,12 +10,17 @@ export async function GET() {
 
   try {
     const sb = getSupabaseAdmin();
-    const [config, tokenRes, postsRes, evalsRes] = await Promise.all([
+    const [config, tokenRes, igTokenRes, postsRes, evalsRes] = await Promise.all([
       getCatatanAutoConfig(),
       sb
         .from("oauth_tokens")
         .select("provider, account_name, expires_at, updated_at")
         .eq("provider", "threads_catatancompany")
+        .maybeSingle(),
+      sb
+        .from("oauth_tokens")
+        .select("provider, account_name, expires_at, updated_at")
+        .eq("provider", "meta_catatancompany")
         .maybeSingle(),
       sb
         .from("threads_auto_posts")
@@ -32,10 +37,12 @@ export async function GET() {
     return NextResponse.json({
       config,
       connectedAccount: tokenRes.data ?? null,
+      igConnectedAccount: igTokenRes.data ?? null,
       posts: postsRes.data ?? [],
       evaluations: evalsRes.data ?? [],
       envReady: {
         threads: Boolean(process.env.THREADS_APP_ID && process.env.THREADS_APP_SECRET),
+        meta: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),
         gemini: Boolean(process.env.GEMINI_API_KEY),
       },
     });
@@ -59,6 +66,8 @@ export async function PUT(request: Request) {
       bio_url?: string;
       kpi_target_views?: number;
       kpi_step_pct?: number;
+      ig_feed_enabled?: boolean;
+      ig_daily_limit?: number;
       strategy_notes?: string;
     };
 
@@ -76,7 +85,9 @@ export async function PUT(request: Request) {
         "https://nugrohoamdalportfolio.dpdns.org/bio/?utm_source=catatancompany&utm_medium=bio"
       ).trim(),
       kpi_target_views: clamp(Math.round(Number(body.kpi_target_views ?? 700)), 50, 1000000),
-      kpi_step_pct: clamp(Math.round(Number(body.kpi_step_pct ?? 15)), 5, 50),
+      kpi_step_pct: clamp(Math.round(Number(body.kpi_step_pct ?? 10)), 5, 50),
+      ig_feed_enabled: Boolean(body.ig_feed_enabled ?? false),
+      ig_daily_limit: clamp(Math.round(Number(body.ig_daily_limit ?? 2)), 0, 10),
       strategy_notes: (body.strategy_notes ?? "").trim(),
       updated_at: new Date().toISOString(),
     };

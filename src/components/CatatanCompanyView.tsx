@@ -24,6 +24,8 @@ interface CatatanConfig {
   kpi_target_views: number;
   kpi_step_pct: number;
   kpi_level: number;
+  ig_feed_enabled: boolean;
+  ig_daily_limit: number;
   winning_patterns_json: string[];
   strategy_notes: string;
   last_evaluated_at: string | null;
@@ -53,6 +55,8 @@ interface AutoPostRow {
   quotes: number;
   engagement_score: number;
   is_winner: boolean;
+  ig_media_id?: string | null;
+  ig_permalink?: string | null;
   status: string;
   error_message: string | null;
   created_at: string;
@@ -77,6 +81,7 @@ export function CatatanCompanyView() {
   const [saving, setSaving] = useState(false);
   const [posting, setPosting] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
+  const [sharingPostId, setSharingPostId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const [config, setConfig] = useState<CatatanConfig>({
@@ -86,17 +91,21 @@ export function CatatanCompanyView() {
     explore_ratio: 0.2,
     bio_url: "https://nugrohoamdalportfolio.dpdns.org/bio/?utm_source=catatancompany&utm_medium=bio",
     kpi_target_views: 700,
-    kpi_step_pct: 15,
+    kpi_step_pct: 10,
     kpi_level: 1,
+    ig_feed_enabled: false,
+    ig_daily_limit: 2,
     winning_patterns_json: [],
     strategy_notes: "",
     last_evaluated_at: null,
   });
   const [connected, setConnected] = useState<ConnectedAccount | null>(null);
+  const [igConnected, setIgConnected] = useState<ConnectedAccount | null>(null);
   const [posts, setPosts] = useState<AutoPostRow[]>([]);
   const [evaluations, setEvaluations] = useState<EvaluationRow[]>([]);
-  const [envReady, setEnvReady] = useState<{ threads: boolean; gemini: boolean }>({
+  const [envReady, setEnvReady] = useState<{ threads: boolean; meta?: boolean; gemini: boolean }>({
     threads: false,
+    meta: false,
     gemini: false,
   });
 
@@ -107,14 +116,16 @@ export function CatatanCompanyView() {
       const data = (await res.json()) as {
         config?: CatatanConfig;
         connectedAccount?: ConnectedAccount | null;
+        igConnectedAccount?: ConnectedAccount | null;
         posts?: AutoPostRow[];
         evaluations?: EvaluationRow[];
-        envReady?: { threads: boolean; gemini: boolean };
+        envReady?: { threads: boolean; meta?: boolean; gemini: boolean };
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "Gagal memuat data.");
       if (data.config) setConfig(data.config);
       setConnected(data.connectedAccount ?? null);
+      setIgConnected(data.igConnectedAccount ?? null);
       setPosts(data.posts ?? []);
       setEvaluations(data.evaluations ?? []);
       if (data.envReady) setEnvReady(data.envReady);
@@ -216,6 +227,32 @@ export function CatatanCompanyView() {
     }
   }
 
+  async function handleShareIg(postId: string) {
+    setSharingPostId(postId);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/catatancompany/ig-share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId }),
+      });
+      const data = (await res.json()) as { permalink?: string; error?: string };
+      if (!res.ok) throw new Error(data.error || "Gagal share ke IG Feed.");
+      setNotice({
+        type: "success",
+        text: `Kartu berhasil dipublish ke IG Feed!${data.permalink ? ` ${data.permalink}` : ""}`,
+      });
+      await loadData();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Gagal share ke IG Feed.",
+      });
+    } finally {
+      setSharingPostId(null);
+    }
+  }
+
   const publishedPosts = posts.filter((p) => p.status === "published");
   const winnersCount = publishedPosts.filter((p) => p.is_winner).length;
   const avgViews =
@@ -289,33 +326,60 @@ export function CatatanCompanyView() {
       )}
 
       {/* Connection Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div>
-          <p className="text-sm font-semibold text-slate-900">
-            Status Akun:{" "}
-            {connected ? (
-              <span className="text-emerald-700">{connected.account_name || "@catatancompany"} (Connected)</span>
-            ) : (
-              <span className="text-amber-700">Belum terhubung</span>
-            )}
-          </p>
-          <p className="text-xs text-slate-500">
-            {connected
-              ? "Token terenkripsi & terpisah dari akun utama JustInCareer."
-              : "Klik tombol di kanan untuk login OAuth akun Threads @catatancompany (Redirect URI sama dengan Threads utama)."}
-          </p>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">
+              Threads:{" "}
+              {connected ? (
+                <span className="text-emerald-700">{connected.account_name || "@catatancompany"} (Connected)</span>
+              ) : (
+                <span className="text-amber-700">Belum terhubung</span>
+              )}
+            </p>
+            <p className="text-xs text-slate-500">
+              Terpisah dari akun utama JustInCareer.
+            </p>
+          </div>
+          <a
+            href="/api/oauth/threads/start?account=catatancompany"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              envReady.threads
+                ? "bg-slate-900 text-white hover:bg-slate-800"
+                : "pointer-events-none bg-slate-200 text-slate-500"
+            }`}
+          >
+            <Link2 className="h-3.5 w-3.5" />
+            {connected ? "Hubungkan Ulang" : "Connect Threads"}
+          </a>
         </div>
-        <a
-          href="/api/oauth/threads/start?account=catatancompany"
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-            envReady.threads
-              ? "bg-slate-900 text-white hover:bg-slate-800"
-              : "pointer-events-none bg-slate-200 text-slate-500"
-          }`}
-        >
-          <Link2 className="h-3.5 w-3.5" />
-          {connected ? "Hubungkan Ulang" : "Connect @catatancompany"}
-        </a>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">
+              IG Feed:{" "}
+              {igConnected ? (
+                <span className="text-emerald-700">{igConnected.account_name || "@catatancompany"} (Connected)</span>
+              ) : (
+                <span className="text-amber-700">Belum terhubung</span>
+              )}
+            </p>
+            <p className="text-xs text-slate-500">
+              Auto-share kartu Newsprint &amp; Brick (terpisah dari @talent_up_id).
+            </p>
+          </div>
+          <a
+            href="/api/oauth/meta/start?account=catatancompany"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              envReady.meta
+                ? "bg-[#B84A2E] text-white hover:bg-[#9E3C23]"
+                : "pointer-events-none bg-slate-200 text-slate-500"
+            }`}
+          >
+            <Link2 className="h-3.5 w-3.5" />
+            {igConnected ? "Hubungkan Ulang" : "Connect IG Feed"}
+          </a>
+        </div>
       </div>
 
       {/* KPI Ladder Cards */}
@@ -456,6 +520,31 @@ export function CatatanCompanyView() {
           </div>
         </div>
 
+        <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-2">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-800">
+            <input
+              type="checkbox"
+              checked={config.ig_feed_enabled}
+              onChange={(e) => setConfig({ ...config, ig_feed_enabled: e.target.checked })}
+              className="h-4 w-4 rounded border-slate-300 text-[#B84A2E] focus:ring-[#B84A2E]"
+            />
+            Auto-Share Kartu ke Instagram Feed @catatancompany
+          </label>
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-medium text-slate-700">Batas Kartu IG / Hari:</label>
+            <input
+              type="number"
+              min={0}
+              max={10}
+              value={config.ig_daily_limit}
+              onChange={(e) =>
+                setConfig({ ...config, ig_daily_limit: Number(e.target.value ?? 2) })
+              }
+              className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+            />
+          </div>
+        </div>
+
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-700">
             Catatan Strategi (dibaca AI sebelum menulis setiap post)
@@ -580,8 +669,38 @@ export function CatatanCompanyView() {
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"
                       >
-                        Buka <ExternalLink className="h-3 w-3" />
+                        Threads <ExternalLink className="h-3 w-3" />
                       </a>
+                    )}
+                    <a
+                      href={`/api/catatancompany/card/${post.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-[#9E3C23] hover:underline"
+                    >
+                      Kartu IG
+                    </a>
+                    {post.ig_permalink ? (
+                      <a
+                        href={post.ig_permalink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+                      >
+                        IG Live <ExternalLink className="h-3 w-3" />
+                      </a>
+                    ) : (
+                      igConnected &&
+                      post.status === "published" && (
+                        <button
+                          type="button"
+                          onClick={() => void handleShareIg(post.id)}
+                          disabled={sharingPostId === post.id}
+                          className="rounded bg-[#B84A2E] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-[#9E3C23] disabled:opacity-50"
+                        >
+                          {sharingPostId === post.id ? "Posting..." : "Post ke IG"}
+                        </button>
+                      )
                     )}
                   </div>
                 </div>

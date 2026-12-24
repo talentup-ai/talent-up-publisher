@@ -4,7 +4,7 @@ import {
   fetchThreadsUserPosts,
   publishThreadsChain,
 } from "@/lib/publishers/threads";
-import { getSupabaseAdmin } from "@/lib/supabase";
+import { getDecryptedOAuthToken, getSupabaseAdmin } from "@/lib/supabase";
 import { getJakartaDateString } from "@/lib/threads-digest";
 
 export type CatatanPillar =
@@ -32,6 +32,8 @@ export interface CatatanAutoConfig {
   winning_patterns_json: string[];
   avoid_patterns_json: string[];
   last_followers_count: number | null;
+  ig_feed_enabled: boolean;
+  ig_daily_limit: number;
   strategy_notes: string;
   last_evaluated_at: string | null;
   updated_at: string;
@@ -141,6 +143,8 @@ export async function getCatatanAutoConfig(): Promise<CatatanAutoConfig> {
       winning_patterns_json: [],
       avoid_patterns_json: [],
       last_followers_count: null,
+      ig_feed_enabled: false,
+      ig_daily_limit: 2,
       strategy_notes: "",
       last_evaluated_at: null,
       updated_at: new Date().toISOString(),
@@ -157,6 +161,8 @@ export async function getCatatanAutoConfig(): Promise<CatatanAutoConfig> {
       : [],
     last_followers_count:
       typeof data.last_followers_count === "number" ? data.last_followers_count : null,
+    ig_feed_enabled: Boolean(data.ig_feed_enabled ?? false),
+    ig_daily_limit: Number(data.ig_daily_limit ?? 2),
     soft_sell_ratio: Number(data.soft_sell_ratio ?? 0.2),
     explore_ratio: Number(data.explore_ratio ?? 0.2),
   };
@@ -354,6 +360,121 @@ Kembalikan HANYA JSON valid dengan format:
   };
 }
 
+export async function publishCatatanCompanyIgFeed(postId: string): Promise<{
+  mediaId: string;
+  permalink?: string;
+}> {
+  const sb = getSupabaseAdmin();
+  const token = await getDecryptedOAuthToken("meta_catatancompany");
+  if (!token) {
+    throw new Error(
+      "Akun Instagram @catatancompany belum terhubung. Hubungkan lewat Settings -> Meta Auto (@catatancompany)."
+    );
+  }
+  const igUserId = String(token.metadata.ig_user_id || "");
+  if (!igUserId) {
+    throw new Error(
+      "IG Business/Creator ID tidak ditemukan untuk @catatancompany. Pastikan IG sudah terhubung ke Facebook Page Catatan Company."
+    );
+  }
+
+  const { data: post, error } = await sb
+    .from("threads_auto_posts")
+    .select("id, root_text, replies_json, topic_tag, ig_media_id, ig_permalink")
+    .eq("id", postId)
+    .maybeSingle();
+
+  if (error || !post) {
+    throw new Error("Post tidak ditemukan di database.");
+  }
+
+  const appUrl = (
+    process.env.NEXT_PUBLIC_APP_URL || "https://talent-up-publisher-z5w7.vercel.app"
+  ).replace(/\/$/, "");
+  const imageUrl = `${appUrl}/api/catatancompany/card/${post.id}`;
+
+  const replyLines = Array.isArray(post.replies_json)
+    ? (post.replies_json as string[]).filter(Boolean)
+    : [];
+  const captionParts = [String(post.root_text || "").trim(), ...replyLines];
+  const caption = safeUnicode(
+    `${captionParts.join("\n\n")}\n\n#catatancompany #karirindonesia #duniakerja #hrindonesia #tipskarir`
+  ).slice(0, 2150);
+
+  const createRes = await fetch(`https://graph.facebook.com/v22.0/${igUserId}/media`, {
+    method: "POST",
+    body: new URLSearchParams({
+      image_url: imageUrl,
+      caption,
+      access_token: token.accessToken,
+    }),
+  });
+  const createData = (await createRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (!createRes.ok || !createData.id) {
+    throw new Error(
+      `IG create container gagal: ${createData.error?.message || createRes.statusText}`
+    );
+  }
+
+  const creationId = createData.id;
+  // Tunggu container siap
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const stRes = await fetch(
+      `https://graph.facebook.com/v22.0/${creationId}?fields=status_code&access_token=${encodeURIComponent(
+        token.accessToken
+      )}`
+    );
+    const stData = (await stRes.json().catch(() => ({}))) as { status_code?: string };
+    if (stData.status_code === "FINISHED") break;
+    if (stData.status_code === "ERROR" || stData.status_code === "EXPIRED") {
+      throw new Error(`IG media processing gagal: ${stData.status_code}`);
+    }
+  }
+
+  const pubRes = await fetch(`https://graph.facebook.com/v22.0/${igUserId}/media_publish`, {
+    method: "POST",
+    body: new URLSearchParams({
+      creation_id: creationId,
+      access_token: token.accessToken,
+    }),
+  });
+  const pubData = (await pubRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (!pubRes.ok || !pubData.id) {
+    throw new Error(`IG publish gagal: ${pubData.error?.message || pubRes.statusText}`);
+  }
+
+  let permalink: string | undefined;
+  try {
+    const pRes = await fetch(
+      `https://graph.facebook.com/v22.0/${pubData.id}?fields=permalink&access_token=${encodeURIComponent(
+        token.accessToken
+      )}`
+    );
+    const pData = (await pRes.json().catch(() => ({}))) as { permalink?: string };
+    if (pData.permalink) permalink = pData.permalink;
+  } catch {
+    // Optional
+  }
+
+  await sb
+    .from("threads_auto_posts")
+    .update({
+      ig_media_id: pubData.id,
+      ig_permalink: permalink ?? null,
+      ig_posted_at: new Date().toISOString(),
+    })
+    .eq("id", post.id);
+
+  return { mediaId: pubData.id, permalink };
+}
+
 export async function runCatatanCompanyPost(options?: {
   force?: boolean;
   slotLabel?: string;
@@ -467,6 +588,31 @@ export async function runCatatanCompanyPost(options?: {
       .select("id, root_thread_id, permalink")
       .single();
 
+    // Auto-share non-blocking ke Instagram Feed @catatancompany (maks ig_daily_limit/hari)
+    let igFeedResult: { ok: true; mediaId: string; permalink?: string } | { ok: false; skipped?: boolean; error?: string } = {
+      ok: false,
+      skipped: true,
+    };
+    if (inserted?.id && config.ig_feed_enabled && config.ig_daily_limit > 0) {
+      try {
+        const { count: igTodayCount } = await sb
+          .from("threads_auto_posts")
+          .select("id", { count: "exact", head: true })
+          .eq("post_date", postDate)
+          .not("ig_media_id", "is", null);
+
+        if ((igTodayCount ?? 0) < config.ig_daily_limit) {
+          const ig = await publishCatatanCompanyIgFeed(String(inserted.id));
+          igFeedResult = { ok: true, mediaId: ig.mediaId, permalink: ig.permalink };
+        }
+      } catch (igErr) {
+        igFeedResult = {
+          ok: false,
+          error: igErr instanceof Error ? igErr.message : "Auto-share IG Feed gagal.",
+        };
+      }
+    }
+
     return {
       ok: true,
       skipped: false,
@@ -480,6 +626,7 @@ export async function runCatatanCompanyPost(options?: {
       rootThreadId: published.rootId,
       permalink: published.permalink ?? null,
       messages: generated.messages,
+      igFeed: igFeedResult,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Gagal publish ke @catatancompany.";

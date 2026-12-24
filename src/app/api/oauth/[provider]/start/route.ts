@@ -164,5 +164,17 @@ export async function GET(
       maxAge: 600,
     });
   }
+  if (provider === "meta") {
+    const accountParam = reqUrl.searchParams.get("account");
+    const targetProvider =
+      accountParam === "catatancompany" ? "meta_catatancompany" : "meta";
+    res.cookies.set("oauth_meta_target", targetProvider, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 600,
+    });
+  }
   return res;
 }
