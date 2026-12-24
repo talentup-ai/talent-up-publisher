@@ -221,6 +221,112 @@ export async function fetchThreadsFollowersCount(
   }
 }
 
+export interface ThreadsPublishingLimit {
+  quotaUsage: number;
+  quotaTotal: number;
+}
+
+export async function fetchThreadsPublishingLimit(
+  provider: OAuthProvider = "threads_catatancompany"
+): Promise<ThreadsPublishingLimit | null> {
+  try {
+    const token = await getDecryptedOAuthToken(provider);
+    if (!token) return null;
+    const threadsUserId = String(token.metadata.threads_user_id || "");
+    if (!threadsUserId) return null;
+
+    const url = `${THREADS_BASE}/${encodeURIComponent(
+      threadsUserId
+    )}/threads_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(
+      token.accessToken
+    )}`;
+    const res = await fetch(url);
+    const data = (await res.json().catch(() => ({}))) as {
+      data?: Array<{ quota_usage?: number; config?: { quota_total?: number } }>;
+    };
+    if (!res.ok || !data.data?.[0]) return null;
+    const row = data.data[0];
+    return {
+      quotaUsage: Number(row.quota_usage ?? 0) || 0,
+      quotaTotal: Number(row.config?.quota_total ?? 250) || 250,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface ThreadsCommentItem {
+  id: string;
+  text: string;
+  username: string;
+  timestamp: string;
+  isOwnedByMe: boolean;
+}
+
+export async function fetchThreadsReplies(
+  threadId: string,
+  provider: OAuthProvider = "threads_catatancompany"
+): Promise<ThreadsCommentItem[]> {
+  try {
+    const token = await getDecryptedOAuthToken(provider);
+    if (!token) return [];
+    const ownUsername = String(token.metadata.threads_username || "").toLowerCase();
+
+    const url = `${THREADS_BASE}/${encodeURIComponent(
+      threadId
+    )}/replies?fields=id,text,username,timestamp,is_reply_owned_by_me&access_token=${encodeURIComponent(
+      token.accessToken
+    )}`;
+    const res = await fetch(url);
+    const data = (await res.json().catch(() => ({}))) as {
+      data?: Array<{
+        id?: string;
+        text?: string;
+        username?: string;
+        timestamp?: string;
+        is_reply_owned_by_me?: boolean;
+      }>;
+    };
+    if (!res.ok) return [];
+
+    return (data.data ?? [])
+      .filter((r) => Boolean(r.id) && Boolean(r.text?.trim()))
+      .map((r) => {
+        const uname = String(r.username || "");
+        return {
+          id: String(r.id),
+          text: String(r.text || ""),
+          username: uname,
+          timestamp: String(r.timestamp || ""),
+          isOwnedByMe:
+            Boolean(r.is_reply_owned_by_me) ||
+            (Boolean(ownUsername) && uname.toLowerCase() === ownUsername),
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+export async function replyToThreadsComment(
+  replyToId: string,
+  text: string,
+  provider: OAuthProvider = "threads_catatancompany"
+): Promise<string> {
+  const token = await getDecryptedOAuthToken(provider);
+  if (!token) throw new Error(`Akun ${provider} belum terhubung.`);
+  const threadsUserId = String(token.metadata.threads_user_id || "");
+  if (!threadsUserId) throw new Error(`Threads User ID tidak ditemukan untuk ${provider}.`);
+
+  return createAndPublishContainer({
+    userId: threadsUserId,
+    accessToken: token.accessToken,
+    mediaType: "TEXT",
+    text: text.trim().slice(0, 480),
+    replyToId,
+  });
+}
+
 export async function fetchThreadsPostInsights(
   threadId: string,
   provider: OAuthProvider = "threads_catatancompany"

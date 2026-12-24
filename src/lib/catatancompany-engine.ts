@@ -1,8 +1,11 @@
 import {
   fetchThreadsFollowersCount,
   fetchThreadsPostInsights,
+  fetchThreadsPublishingLimit,
+  fetchThreadsReplies,
   fetchThreadsUserPosts,
   publishThreadsChain,
+  replyToThreadsComment,
 } from "@/lib/publishers/threads";
 import { getDecryptedOAuthToken, getSupabaseAdmin } from "@/lib/supabase";
 import { getJakartaDateString } from "@/lib/threads-digest";
@@ -305,15 +308,16 @@ ${recentHooksBlock || "- Belum ada."}
 
 ATURAN GAYA & FORMAT WAJIB (SANGAT PENTING):
 1. Bahasa Indonesia ngobrol sehari-hari yang tajam, lugas, seperti orang dalam HR/dunia kerja (pakai "kamu", "kita", "nggak"/"ga", "udah", "dapet", "jobseeker", "apply").
-2. FORMAT SCANNABLE THREADS: WAJIB pecah teks jadi 3-4 paragraf pendek (1-2 kalimat per paragraf) yang dipisah baris kosong (\\n\\n). DILARANG menulis 1 blok paragraf panjang.
-3. HOOK TAJAM (ANTI-TEMPLATE): DILARANG membuka kalimat dengan "Sering heran...", "Pernah merasa...", "Pernah nggak...", "Banyak orang...", atau "Tahukah kamu...". Langsung masuk ke pernyataan tegas, peringatan, kontras tajam, atau situasi spesifik kantor.
-4. ANGKA & AKURASI HR: Tulis angka pakai digit natural (contoh: "10 MB", "2 MB", "2 minggu", "3 detik", BUKAN "sepuluh megabyte"). Pastikan fakta HR realistis (jangan klaim lebay yang gampang dibantah praktisi HR seperti "ATS pusing").
-5. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
-6. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
-7. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y").
-8. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
-9. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
-10. Panjang setiap pesan di array "messages" maksimal 460 karakter.
+2. SUDUT SOLUSI & FAKTA NYATA: utamakan sudut solusi bagi pembaca yang mencari jalan keluar (bukan cuma menakut-nakuti masalah). DILARANG mengarang angka statistik, persentase, atau testimoni palsu.
+3. FORMAT SCANNABLE THREADS: WAJIB pecah teks jadi 3-4 paragraf pendek (1-2 kalimat per paragraf) yang dipisah baris kosong (\\n\\n). DILARANG menulis 1 blok paragraf panjang.
+4. HOOK TAJAM (ANTI-TEMPLATE): DILARANG membuka kalimat dengan "Sering heran...", "Pernah merasa...", "Pernah nggak...", "Banyak orang...", atau "Tahukah kamu...". Langsung masuk ke pernyataan tegas, peringatan, kontras tajam, atau situasi spesifik kantor.
+5. ANGKA & AKURASI HR: Tulis angka pakai digit natural (contoh: "10 MB", "2 MB", "2 minggu", "3 detik", BUKAN "sepuluh megabyte"). Pastikan fakta HR realistis (jangan klaim lebay yang gampang dibantah praktisi HR seperti "ATS pusing").
+6. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
+7. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
+8. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y").
+9. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
+10. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
+11. Panjang setiap pesan di array "messages" maksimal 460 karakter.
 
 Kembalikan HANYA JSON valid dengan format:
 {
@@ -536,6 +540,16 @@ export async function runCatatanCompanyPost(options?: {
       }
     } catch {
       // Abaikan jika gagal baca live list
+    }
+
+    // Cek kuota harian Threads API (threads_publishing_limit)
+    const limit = await fetchThreadsPublishingLimit("threads_catatancompany");
+    if (limit && limit.quotaUsage >= limit.quotaTotal) {
+      return {
+        ok: true,
+        skipped: true,
+        reason: `Kuota harian Threads API penuh (${limit.quotaUsage}/${limit.quotaTotal}).`,
+      };
     }
   }
 
@@ -985,6 +999,81 @@ Kembalikan HANYA JSON valid:
     })
     .eq("id", 1);
 
+  // 5. Auto-reply maks 10 komentar dari 3 hari terakhir (khusus evaluasi harian, non-blocking)
+  let autoRepliedCount = 0;
+  if (periodType === "daily" && process.env.GEMINI_API_KEY) {
+    const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000;
+    const recentForReplies = syncedPosts
+      .filter((p) => new Date(p.created_at).getTime() >= threeDaysAgo && Boolean(p.id))
+      .slice(0, 8);
+    const dbMap = new Map(
+      (posts ?? []).map((r) => [String(r.id), String(r.root_thread_id || "")])
+    );
+
+    const candidates: Array<{ commentId: string; username: string; text: string; postText: string }> = [];
+    for (const p of recentForReplies) {
+      if (candidates.length >= 10) break;
+      const rootThreadId = dbMap.get(p.id);
+      if (!rootThreadId) continue;
+      const replies = await fetchThreadsReplies(rootThreadId, "threads_catatancompany");
+      for (const rep of replies) {
+        if (candidates.length >= 10) break;
+        if (rep.isOwnedByMe) continue;
+        // Cek apakah kita sudah pernah membalas komentar ini (ground truth dari API)
+        const subReplies = await fetchThreadsReplies(rep.id, "threads_catatancompany");
+        if (subReplies.some((sr) => sr.isOwnedByMe)) continue;
+        candidates.push({
+          commentId: rep.id,
+          username: rep.username,
+          text: rep.text.slice(0, 260),
+          postText: p.root_text.slice(0, 180),
+        });
+      }
+    }
+
+    if (candidates.length > 0) {
+      try {
+        const replyPrompt = `
+Kamu mengelola akun Threads @catatancompany (HR & Karir, santai & solutif).
+Balas komentar audiens berikut secara singkat (1-2 kalimat natural, maks 200 karakter).
+ATURAN:
+- Bahasa Indonesia akrab, sopan, hangat.
+- TANPA em-dash/en-dash, TANPA markdown bold/italic.
+- TANPA sebut harga, TANPA janji hasil instan, TANPA link jualan.
+
+Komentar:
+${candidates.map((c, i) => `${i + 1}. [id:${c.commentId}] @${c.username}: "${c.text}" (pada post: "${c.postText}")`).join("\n")}
+
+Kembalikan HANYA JSON valid:
+{ "replies": [{ "commentId": "...", "text": "..." }] }
+`.trim();
+
+        const generatedReplies = await callGeminiJson<{
+          replies?: Array<{ commentId?: string; text?: string }>;
+        }>(replyPrompt);
+
+        const validIds = new Set(candidates.map((c) => c.commentId));
+        for (const item of (generatedReplies.replies ?? []).slice(0, 10)) {
+          const cid = String(item.commentId || "").trim();
+          const txt = safeUnicode(String(item.text || ""))
+            .replace(/\u2014|\u2013/g, ",")
+            .replace(/\*\*([^*]+)\*\*/g, "$1")
+            .trim()
+            .slice(0, 240);
+          if (!cid || !validIds.has(cid) || !txt) continue;
+          try {
+            await replyToThreadsComment(cid, txt, "threads_catatancompany");
+            autoRepliedCount += 1;
+          } catch {
+            // Lanjut ke komentar berikutnya
+          }
+        }
+      } catch {
+        // Non-blocking
+      }
+    }
+  }
+
   const followerDiff =
     followersCount !== null && config.last_followers_count !== null
       ? followersCount - config.last_followers_count
@@ -1009,6 +1098,7 @@ Kembalikan HANYA JSON valid:
       : `Target KPI: ${kpiAfter} views (Level ${kpiLevel})`,
     ...(bestPillar ? [`Pilar Terbaik: ${bestPillar.key} (${bestPillar.avg} avg views)`] : []),
     ...(bestSlot ? [`Jam Terbaik: ${bestSlot.key} (${bestSlot.avg} avg views)`] : []),
+    ...(autoRepliedCount > 0 ? [`Auto-Reply Komentar: ${autoRepliedCount} balasan terkirim`] : []),
     "",
     `Ringkasan:\n${reportSummary}`,
   ];
@@ -1037,6 +1127,7 @@ Kembalikan HANYA JSON valid:
     kpiLevel,
     kpiLeveledUp,
     winnerCount,
+    autoRepliedCount,
     winningPatterns,
     avoidPatterns,
     reportSummary,
