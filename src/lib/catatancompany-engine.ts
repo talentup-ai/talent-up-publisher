@@ -35,6 +35,7 @@ export interface GeneratedCatatanPost {
   contentMode: CatatanContentMode;
   ctaMode: CatatanCtaMode;
   hookPattern: string;
+  topicTag: string;
   postFormat: "single" | "chain";
   messages: string[];
 }
@@ -66,6 +67,14 @@ const PILLAR_BRIEFS: Record<CatatanPillar, string> = {
     "Dinamika tim, komunikasi atasan-bawahan, manajemen konflik, dan leadership ringan (jembatan natural ke kredibilitas coaching & in-house training tanpa terasa jualan).",
   soft_sell_bio:
     "Edukasi singkat bernilai tinggi dulu, lalu sisipkan ajakan halus tanpa tekanan ke ekosistem Talent Up (komunitas karier didampingi Career Coach & HR Global + CareerCoach AI / info program training tim) lewat link di bio.",
+};
+
+const PILLAR_DEFAULT_TOPIC_TAGS: Record<CatatanPillar, string[]> = {
+  realita_kerja: ["Dunia Kerja", "Kehidupan Kantor", "Karir Indonesia"],
+  tips_karir_cv: ["Tips Kerja", "Interview Kerja", "CV dan Lamaran", "Karir"],
+  bocoran_hr: ["HR Indonesia", "Rekrutmen", "Dunia Kerja"],
+  leadership_tim: ["Leadership", "Manajemen Tim", "Dunia Kerja"],
+  soft_sell_bio: ["Karir", "Tips Kerja", "Pengembangan Diri"],
 };
 
 const HOOK_PATTERNS = [
@@ -285,6 +294,7 @@ ATURAN GAYA & FORMAT WAJIB (SANGAT PENTING):
 Kembalikan HANYA JSON valid dengan format:
 {
   "hookPattern": "salah satu dari: ${HOOK_PATTERNS.join(" | ")}",
+  "topicTag": "1 topik/community Threads Bahasa Indonesia yang relevan (2-3 kata, TANPA tanda titik atau &, maks 30 karakter, contoh: ${PILLAR_DEFAULT_TOPIC_TAGS[pillar].join(" / ")})",
   "postFormat": "single" | "chain",
   "messages": ["pesan 1 (hook tajam)", "opsional pesan 2", "opsional pesan 3"]
 }
@@ -292,6 +302,7 @@ Kembalikan HANYA JSON valid dengan format:
 
   const parsed = await callGeminiJson<{
     hookPattern?: string;
+    topicTag?: string;
     postFormat?: "single" | "chain";
     messages?: string[];
   }>(prompt);
@@ -305,11 +316,18 @@ Kembalikan HANYA JSON valid dengan format:
     throw new Error("Gemini tidak mengembalikan teks post yang valid.");
   }
 
+  const fallbackTags = PILLAR_DEFAULT_TOPIC_TAGS[pillar];
+  const rawTopicTag = (parsed.topicTag || fallbackTags[todayCount % fallbackTags.length] || "Karir")
+    .replace(/[.&]/g, "")
+    .trim()
+    .slice(0, 40);
+
   return {
     pillar,
     contentMode,
     ctaMode,
     hookPattern: (parsed.hookPattern || "Realita Kantor").trim().slice(0, 60),
+    topicTag: rawTopicTag || "Karir",
     postFormat: messages.length > 1 ? "chain" : "single",
     messages,
   };
@@ -369,7 +387,8 @@ export async function runCatatanCompanyPost(options?: {
   try {
     const published = await publishThreadsChain(
       generated.messages,
-      "threads_catatancompany"
+      "threads_catatancompany",
+      { topicTag: generated.topicTag }
     );
 
     const { data: inserted } = await sb
@@ -400,6 +419,7 @@ export async function runCatatanCompanyPost(options?: {
       contentMode: generated.contentMode,
       ctaMode: generated.ctaMode,
       hookPattern: generated.hookPattern,
+      topicTag: generated.topicTag,
       rootThreadId: published.rootId,
       permalink: published.permalink ?? null,
       messages: generated.messages,

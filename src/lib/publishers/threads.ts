@@ -17,6 +17,7 @@ async function createThreadsContainer(params: {
   childrenIds?: string[];
   isCarouselItem?: boolean;
   replyToId?: string;
+  topicTag?: string;
 }): Promise<string> {
   const form = new URLSearchParams({
     media_type: params.mediaType,
@@ -25,6 +26,12 @@ async function createThreadsContainer(params: {
 
   if (params.text) {
     form.set("text", params.text);
+  }
+  if (params.topicTag && !params.replyToId) {
+    const cleanTag = params.topicTag.replace(/[.&]/g, "").trim().slice(0, 50);
+    if (cleanTag) {
+      form.set("topic_tag", cleanTag);
+    }
   }
   if (params.mediaType === "VIDEO" && params.mediaUrl) {
     form.set("video_url", params.mediaUrl);
@@ -116,6 +123,7 @@ async function createAndPublishContainer(params: {
   text: string;
   mediaUrl?: string;
   replyToId?: string;
+  topicTag?: string;
 }): Promise<string> {
   const creationId = await createThreadsContainer(params);
   return publishThreadsContainer(params.userId, params.accessToken, creationId);
@@ -181,7 +189,8 @@ export async function fetchThreadsPostInsights(
 
 export async function publishThreadsChain(
   messages: string[],
-  provider: OAuthProvider = "threads"
+  provider: OAuthProvider = "threads",
+  options?: { topicTag?: string }
 ): Promise<{ rootId: string; permalink?: string }> {
   const cleanMessages = messages.map((m) => m.trim()).filter(Boolean);
   if (cleanMessages.length === 0) {
@@ -203,6 +212,7 @@ export async function publishThreadsChain(
     accessToken: token.accessToken,
     mediaType: "TEXT",
     text: cleanMessages[0],
+    topicTag: options?.topicTag,
   });
 
   let lastPublishedId = rootId;
