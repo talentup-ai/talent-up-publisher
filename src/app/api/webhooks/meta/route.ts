@@ -27,17 +27,43 @@ function matchesRule(rule: AutomationRule, incomingText: string): boolean {
   });
 }
 
-async function getMetaTokens() {
-  const token = await getDecryptedOAuthToken("meta");
-  if (!token) return null;
-  const igUserId = String(token.metadata.ig_user_id || "");
-  const fbPageTokenEnc = String(token.metadata.fb_page_token_enc || "");
-  const pageOrUserToken = fbPageTokenEnc ? decryptSecret(fbPageTokenEnc) : token.accessToken;
-  return {
-    userToken: token.accessToken,
-    pageOrUserToken,
-    igUserId,
-  };
+interface ResolvedMetaToken {
+  provider: "meta" | "meta_catatancompany";
+  userToken: string;
+  pageOrUserToken: string;
+  igUserId: string;
+}
+
+async function getAllMetaTokens(): Promise<{
+  byIgId: Map<string, ResolvedMetaToken>;
+  primary: ResolvedMetaToken | null;
+}> {
+  const byIgId = new Map<string, ResolvedMetaToken>();
+  const [mainTok, ccTok] = await Promise.all([
+    getDecryptedOAuthToken("meta"),
+    getDecryptedOAuthToken("meta_catatancompany"),
+  ]);
+
+  let primary: ResolvedMetaToken | null = null;
+  for (const [provider, token] of [
+    ["meta", mainTok] as const,
+    ["meta_catatancompany", ccTok] as const,
+  ]) {
+    if (!token) continue;
+    const igUserId = String(token.metadata.ig_user_id || "");
+    if (!igUserId) continue;
+    const fbPageTokenEnc = String(token.metadata.fb_page_token_enc || "");
+    const resolved: ResolvedMetaToken = {
+      provider,
+      userToken: token.accessToken,
+      pageOrUserToken: fbPageTokenEnc ? decryptSecret(fbPageTokenEnc) : token.accessToken,
+      igUserId,
+    };
+    byIgId.set(igUserId, resolved);
+    if (provider === "meta") primary = resolved;
+  }
+
+  return { byIgId, primary: primary ?? [...byIgId.values()][0] ?? null };
 }
 
 async function alreadyProcessed(eventId: string): Promise<boolean> {
@@ -143,8 +169,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, ignored: true });
     }
 
-    const meta = await getMetaTokens();
-    if (!meta || !meta.igUserId) {
+    const { byIgId, primary } = await getAllMetaTokens();
+    if (!primary || byIgId.size === 0) {
       return NextResponse.json({ ok: true, skipped: "Meta belum terhubung" });
     }
 
@@ -159,8 +185,15 @@ export async function POST(request: Request) {
     const rules = (rulesData ?? []) as AutomationRule[];
     const DEFAULT_ICE_BREAKER_REPLY =
       "Halo! Terima kasih sudah menghubungi Talent Up 🙌\n\nKamu bisa langsung akses semua program Talent Up, AI Career Tools, dan informasi lengkap di sini:\nhttps://nugrohoamdalportfolio.dpdns.org/bio";
+    const CATATAN_CAREERCOACH_DM =
+      "Halo! Ini link CareerCoach AI dari Catatan Company (by Talent Up) 🙌\n\nBisa bantu rapihin CV biar lolos screening, persiapan interview, sampai arah langkah karir:\nhttps://talentup.myscalev.com/careercoachpribadiai?utm_source=ig_catatancompany&utm_medium=dm\n\nKalau mau intip komunitas Talent Up & program lainnya juga ada di link bio ya!";
+    const CATATAN_KEYWORD_REGEX = /\b(ai|tool|tools|link|mau|cv|cek|info|caranya|careercoach)\b/i;
 
     for (const entry of body.entry ?? []) {
+      const meta = (entry.id ? byIgId.get(entry.id) : undefined) ?? primary;
+      const isCatatan = meta.provider === "meta_catatancompany";
+      const logPlatform = isCatatan ? "instagram_catatancompany" : "instagram";
+
       // A. Handle Instagram Comments
       for (const change of entry.changes ?? []) {
         if (change.field !== "comments") continue;
@@ -178,7 +211,7 @@ export async function POST(request: Request) {
 
         const mediaId = val?.media?.id?.trim() || "";
         let matchedPostId: string | null = null;
-        if (mediaId) {
+        if (mediaId && !isCatatan) {
           const { data: jobRow } = await sb
             .from("platform_jobs")
             .select("post_id")
@@ -198,16 +231,29 @@ export async function POST(request: Request) {
               )
             : undefined) ??
           rules.find((r) => r.trigger_type === "comment" && !r.post_id && matchesRule(r, text));
-        if (!matched) continue;
+
+        // Built-in CareerCoach AI funnel untuk @catatancompany (tanpa perlu buat rule manual dulu)
+        const replyCommentText = matched
+          ? matched.reply_comment_text.trim()
+          : isCatatan && CATATAN_KEYWORD_REGEX.test(text)
+          ? "Udah dikirim ke DM ya, silakan cek inbox kamu 🙌"
+          : "";
+        const dmText = matched
+          ? matched.dm_text.trim()
+          : isCatatan && CATATAN_KEYWORD_REGEX.test(text)
+          ? CATATAN_CAREERCOACH_DM
+          : "";
+
+        if (!replyCommentText && !dmText) continue;
 
         const actions: string[] = [];
         try {
           // 1. Balas komentar publik (jika diisi)
-          if (matched.reply_comment_text.trim()) {
+          if (replyCommentText) {
             const replyRes = await fetch(`${GRAPH_BASE}/${commentId}/replies`, {
               method: "POST",
               body: new URLSearchParams({
-                message: matched.reply_comment_text.trim(),
+                message: replyCommentText,
                 access_token: meta.userToken,
               }),
             });
@@ -221,7 +267,7 @@ export async function POST(request: Request) {
           }
 
           // 2. Kirim DM otomatis ke pengomentar (Private Reply resmi Meta)
-          if (matched.dm_text.trim()) {
+          if (dmText) {
             const dmRes = await fetch(
               `${GRAPH_BASE}/${meta.igUserId}/messages?access_token=${encodeURIComponent(
                 meta.pageOrUserToken
@@ -231,7 +277,7 @@ export async function POST(request: Request) {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   recipient: { comment_id: commentId },
-                  message: { text: matched.dm_text.trim() },
+                  message: { text: dmText },
                 }),
               }
             );
@@ -243,9 +289,9 @@ export async function POST(request: Request) {
           }
 
           await recordLog({
-            ruleId: matched.id,
+            ruleId: matched?.id ?? null,
             eventId,
-            platform: "instagram",
+            platform: logPlatform,
             triggerType: "comment",
             senderUsername: senderUsername ? `@${senderUsername}` : senderId,
             incomingText: text,
@@ -254,9 +300,9 @@ export async function POST(request: Request) {
           });
         } catch (err) {
           await recordLog({
-            ruleId: matched.id,
+            ruleId: matched?.id ?? null,
             eventId,
-            platform: "instagram",
+            platform: logPlatform,
             triggerType: "comment",
             senderUsername: senderUsername ? `@${senderUsername}` : senderId,
             incomingText: text,
@@ -284,7 +330,9 @@ export async function POST(request: Request) {
           const matched = rules.find(
             (r) => r.trigger_type === "dm" && postbackText && matchesRule(r, postbackText)
           );
-          const replyText = matched?.dm_text?.trim() || DEFAULT_ICE_BREAKER_REPLY;
+          const replyText =
+            matched?.dm_text?.trim() ||
+            (isCatatan ? CATATAN_CAREERCOACH_DM : DEFAULT_ICE_BREAKER_REPLY);
 
           try {
             const dmRes = await fetch(
