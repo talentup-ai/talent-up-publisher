@@ -173,7 +173,7 @@ function getMockScript(topic, engine) {
       { speaker: "Narator", text: "Yang satu rapikan si-vi a-te-es, siapkan bukti nyata, dan latihan inter-vyu." },
       { speaker: "PakHendra", text: "Bukan soal siapa paling sibuk, tapi siapa yang paling terarah." },
     ],
-    captionLines: 'Pernah apply berkali-kali tapi sepi?\n\nKadang masalahnya bukan di kemampuanmu, tapi format dan strategi lamarnya.\n\nKalau mau cek kesiapan CV dan strategi 20/80 lewat CareerCoach AI, komen "AI" di bawah ya.\n\n#catatancompany #tipskarir #carikerja #talentup',
+    captionLines: 'Pernah apply berkali-kali tapi sepi?\n\nKadang masalahnya bukan di kemampuanmu, tapi format dan strategi lamarnya.\n\nKalau mau cek kesiapan CV dan strategi 20/80 langsung di https://careerclarity-app.vercel.app/ (atau komen "AI" biar link masuk ke DM), silakan dicoba ya.\n\n#catatancompany #tipskarir #carikerja #talentup',
   };
 }
 
@@ -184,8 +184,8 @@ async function generateStoryboard(topic, engine, trends) {
     : "Gunakan situasi dunia kerja Indonesia yang nyata dan relatable.";
 
   const offerNote = topic.pillar === "hr_b2b"
-    ? 'Di akhir CAPTION saja (bukan di tengah cerita!), ajak pembaca komen "AI" atau cek link di bio untuk solusi HR/Training Talent Up.'
-    : 'Di akhir CAPTION saja (bukan di tengah cerita!), ajak pembaca komen "AI" untuk dapat link CareerCoach AI (Rp 149rb lifetime) di DM.';
+    ? 'Di akhir CAPTION saja (bukan di tengah cerita!), ajak pembaca komen "AI" atau cek langsung https://careerclarity-app.vercel.app/ (dan link di bio untuk solusi HR/Training Talent Up).'
+    : 'Di akhir CAPTION saja (bukan di tengah cerita!), WAJIB sertakan link langsung https://careerclarity-app.vercel.app/ (jangan cuma bilang "CareerCoach AI" saja agar tidak nyasar ke produk lain) plus ajakan komen "AI" untuk dapat link di DM.';
 
   const prompt = `Kamu adalah creative director Instagram Reels @catatancompany (Talent Up).
 
@@ -258,7 +258,10 @@ Kembalikan HANYA JSON valid:
   script.engine = engine;
   script.kicker = sanitizeNoDash(script.kicker || "CATATAN COMPANY").toUpperCase();
   script.hookBanner = sanitizeNoDash(script.hookBanner || topic.label).toUpperCase();
-  script.captionLines = sanitizeCaption(script.captionLines || 'Mau cek CareerCoach AI? Komen "AI" di bawah ya!');
+  script.captionLines = sanitizeCaption(script.captionLines || 'Cek langsung https://careerclarity-app.vercel.app/ atau komen "AI" biar link masuk ke DM ya!');
+  if (!/careerclarity-app\.vercel\.app/i.test(script.captionLines)) {
+    script.captionLines += '\n\nAkses langsung: https://careerclarity-app.vercel.app/';
+  }
   return script;
 }
 

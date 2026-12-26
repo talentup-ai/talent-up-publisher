@@ -131,7 +131,7 @@ const PILLAR_BRIEFS: Record<CatatanPillar, string> = {
   leadership_tim:
     "Dinamika tim, komunikasi atasan-bawahan, manajemen konflik, dan leadership ringan (jembatan natural ke kredibilitas coaching & in-house training tanpa terasa jualan).",
   soft_sell_bio:
-    "Edukasi singkat bernilai tinggi dulu, lalu sisipkan ajakan halus tanpa tekanan ke ekosistem Talent Up (komunitas karier didampingi Career Coach & HR Global + CareerCoach AI / info program training tim) lewat link di bio.",
+    "Edukasi singkat bernilai tinggi dulu, lalu sisipkan ajakan halus tanpa tekanan ke ekosistem Talent Up: saat menyebut Career Coach AI, WAJIB sertakan link langsung https://careerclarity-app.vercel.app/ (jangan cuma sebut nama produk saja agar tidak nyasar ke produk lain), atau link bio untuk komunitas/training tim.",
 };
 
 const PILLAR_DEFAULT_TOPIC_TAGS: Record<CatatanPillar, string[]> = {
@@ -362,7 +362,7 @@ MODE EKSPERIMEN: ${contentMode === "exploit_80" ? "EXPLOIT 80% — tiru gaya & p
 PILAR KONTEN: ${pillar}
 TOPIK TERPILIH (BANK TOPIK 40): ${selectedTopic.topic}
 ARAHAN PILAR: ${PILLAR_BRIEFS[pillar]}
-MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL HALUS — beri insight bernilai dulu, lalu di kalimat terakhir ajak santai cek link di bio (${config.bio_url}). Boleh sebut komunitas Talent Up (digandeng Career Coach & HR Global + ketemu ordal) atau CareerCoach AI atau in-house training sesuai konteks. JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang memancing obrolan warga Threads."}
+MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL HALUS — beri insight bernilai dulu, lalu di kalimat terakhir ajak santai. Jika menyebut produk Career Coach AI, WAJIB tulis link langsung https://careerclarity-app.vercel.app/ (JANGAN cuma sebut "CareerCoach AI" saja agar pembaca tidak masuk ke produk lain). Untuk komunitas/program training tim boleh arahkan ke link bio (${config.bio_url}). JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang memancing obrolan warga Threads."}
 
 POLA PEMENANG SAAT INI:
 ${config.winning_patterns_json.length > 0 ? config.winning_patterns_json.map((w) => `- ${w}`).join("\n") : "- Belum ada data pemenang, pakai pola tajam yang alami."}

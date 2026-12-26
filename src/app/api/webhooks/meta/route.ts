@@ -186,7 +186,7 @@ export async function POST(request: Request) {
     const DEFAULT_ICE_BREAKER_REPLY =
       "Halo! Terima kasih sudah menghubungi Talent Up 🙌\n\nKamu bisa langsung akses semua program Talent Up, AI Career Tools, dan informasi lengkap di sini:\nhttps://nugrohoamdalportfolio.dpdns.org/bio";
     const CATATAN_CAREERCOACH_DM =
-      "Halo! Ini link CareerCoach AI dari Catatan Company (by Talent Up) 🙌\n\nBisa bantu rapihin CV biar lolos screening, persiapan interview, sampai arah langkah karir:\nhttps://talentup.myscalev.com/careercoachpribadiai?utm_source=ig_catatancompany&utm_medium=dm\n\nKalau mau intip komunitas Talent Up & program lainnya juga ada di link bio ya!";
+      "Halo! Ini link langsung Career Coach AI dari Catatan Company (by Talent Up) 🙌\n\nLangsung buka di sini biar nggak salah produk:\nhttps://careerclarity-app.vercel.app/\n\nBisa bantu rapihin CV biar lolos screening, persiapan interview, sampai arah langkah karir. Kalau mau intip komunitas Talent Up & program lainnya juga ada di link bio ya!";
     const CATATAN_KEYWORD_REGEX = /\b(ai|tool|tools|link|mau|cv|cek|info|caranya|careercoach)\b/i;
 
     for (const entry of body.entry ?? []) {

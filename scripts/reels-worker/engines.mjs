@@ -18,10 +18,11 @@ const safeJson = (obj) => JSON.stringify(obj).replace(/<\//g, "<\\/");
 
 function endCardHtml(avatarSrc, questionHtml, ctaText) {
   return `
-  <div id="end-card" style="position:absolute;inset:0;background:rgba(20,20,19,0.91);backdrop-filter:blur(10px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;opacity:0;z-index:90;color:#F4F1EA;text-align:center;padding:0 68px;">
+  <div id="end-card" style="position:absolute;inset:0;background:rgba(20,20,19,0.91);backdrop-filter:blur(10px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;opacity:0;z-index:90;color:#F4F1EA;text-align:center;padding:0 68px;">
     ${avatarSrc ? `<img src="${avatarSrc}" style="width:136px;height:136px;border-radius:32px;border:4px solid #F5C542;box-shadow:0 16px 40px rgba(0,0,0,0.45);" />` : ""}
     <div style="font-size:54px;font-weight:900;line-height:1.18;letter-spacing:-.02em;">${questionHtml}</div>
     <div style="background:#F5C542;color:#141413;border-radius:999px;padding:22px 50px;font-size:33px;font-weight:900;box-shadow:0 12px 30px rgba(245,197,66,0.28);">${esc(ctaText)}</div>
+    <div style="font-size:28px;font-weight:800;color:#E8E3D8;letter-spacing:.01em;">careerclarity-app.vercel.app</div>
   </div>`;
 }
 
@@ -133,7 +134,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#14131B;font-fam
   <div id="cap-wrap"><div id="cap"></div></div>
   <div class="prog"><div id="prog-fill"></div></div>
   <div class="disc">Ilustrasi simulasi • Catatan Company</div>
-  ${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk cek CareerCoach AI')}
+  ${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk link di DM')}
 </div>
 <script>
 const WORDS=${safeJson(words)};const D=${duration.toFixed(3)};const SE=${speechEnd.toFixed(3)};
@@ -248,7 +249,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#C79A6B;font-fam
   <div id="mug"><div id="mug-inner">♥</div></div>
   <div id="cap-wrap"><div id="cap"></div></div>
   <div class="disc">Ilustrasi simulasi • Catatan Company</div>
-  ${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk cek CareerCoach AI')}
+  ${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk link di DM')}
 </div>
 <script>
 const WORDS=${safeJson(words)};const D=${duration.toFixed(3)};const SE=${speechEnd.toFixed(3)};
@@ -351,7 +352,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#0F1522;font-fam
   <div id="br" class="bubble" style="top:700px;right:42px">&ldquo;${esc(criticR)}&rdquo;</div>
   <div id="cap-wrap"><div id="cap"></div></div>
   <div class="disc">Ilustrasi simulasi • Catatan Company</div>
-  ${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk cek CareerCoach AI')}
+  ${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk link di DM')}
 </div>
 <script>
 const WORDS=${safeJson(words)};const D=${duration.toFixed(3)};const SE=${speechEnd.toFixed(3)};
@@ -450,7 +451,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#F4F1EA;font-fam
   </div>
   <div id="cap-wrap"><div id="cap"></div></div>
   <div class="disc">Catatan Company • Simulasi alur ilustrasi</div>
-  ${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk cek CareerCoach AI')}
+  ${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk link di DM')}
 </div>
 <script>
 const WORDS=${safeJson(words)};const D=${duration.toFixed(3)};const SE=${speechEnd.toFixed(3)};
@@ -522,7 +523,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#ECE5D8;font-fam
 </div>
 <div id="cap-wrap"><div id="cap"></div></div>
 <div class="disc">Simulasi ilustrasi • Strategi Talent Up</div>
-${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk cek CareerCoach AI')}
+${endCardHtml(assets.avatar, endQ, 'Komen "AI" untuk link di DM')}
 <script src="${assets.threeUrl}"></script>
 <script>
 const WORDS=${safeJson(words)};const D=${duration.toFixed(3)};const SE=${speechEnd.toFixed(3)};
