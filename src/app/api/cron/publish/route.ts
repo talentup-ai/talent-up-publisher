@@ -17,13 +17,23 @@ export async function POST(request: Request) {
     const sb = getSupabaseAdmin();
     const nowIso = new Date().toISOString();
 
-    // Ambil hanya job yang sudah waktunya tayang (scheduled_at <= now) agar jadwal masa depan
-    // tidak memenuhi kuota 10 job/batch dan jadwal tetap bisa digeser di Kalender sebelum tayang.
+    const staleLockBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
+    // Ambil job jatuh tempo (scheduled_at <= now):
+    // - status queued
+    // - status processing yang macet >10 menit (mis. timeout Vercel)
+    // - status failed karena IG/Threads masih transcoding ("masih memproses") agar auto-retry tanpa upload ulang
     const { data: dueJobs, error } = await sb
       .from("platform_jobs")
       .select("id, platform, scheduled_at")
-      .eq("status", "queued")
       .lte("scheduled_at", nowIso)
+      .or(
+        [
+          "status.eq.queued",
+          `and(status.eq.processing,locked_at.lt.${staleLockBefore})`,
+          "and(status.eq.failed,error_message.ilike.*masih memproses*)",
+        ].join(",")
+      )
       .order("scheduled_at", { ascending: true })
       .limit(10);
 

@@ -1,4 +1,4 @@
-import { getDecryptedOAuthToken } from "@/lib/supabase";
+import { getDecryptedOAuthToken, getSupabaseAdmin } from "@/lib/supabase";
 import { splitIntoThreadChunks } from "@/lib/threads-utils";
 import type { OAuthProvider, PublishInput, PublishResult } from "@/lib/types";
 
@@ -503,14 +503,96 @@ export async function publishThreadsPost(input: PublishInput): Promise<PublishRe
       throw new Error("Teks untuk Threads tidak boleh kosong.");
     }
 
-    // Publish utas pertama (root post — bisa berupa TEXT, IMAGE, atau VIDEO)
-    rootId = await createAndPublishContainer({
-      userId: threadsUserId,
-      accessToken: token.accessToken,
-      mediaType: firstMediaType,
-      text: chunks[0],
-      mediaUrl: hasMedia ? input.post.video_url : undefined,
-    });
+    if (firstMediaType === "VIDEO") {
+      const sb = getSupabaseAdmin();
+      let creationId = input.job.external_id?.trim() || "";
+      let alreadyReady = false;
+
+      if (creationId) {
+        try {
+          const checkRes = await fetch(
+            `${THREADS_BASE}/${creationId}?fields=status,error_message&access_token=${encodeURIComponent(
+              token.accessToken
+            )}`
+          );
+          const checkData = (await checkRes.json()) as { status?: string };
+          if (!checkRes.ok || checkData.status === "ERROR" || checkData.status === "EXPIRED") {
+            creationId = "";
+          } else if (checkData.status === "FINISHED") {
+            alreadyReady = true;
+          }
+        } catch {
+          creationId = "";
+        }
+      }
+
+      if (!creationId) {
+        const form = new URLSearchParams({
+          media_type: "VIDEO",
+          video_url: input.post.video_url,
+          access_token: token.accessToken,
+        });
+        if (chunks[0]) form.set("text", chunks[0]);
+
+        const createRes = await fetch(`${THREADS_BASE}/${threadsUserId}/threads`, {
+          method: "POST",
+          body: form,
+        });
+        const createData = (await createRes.json()) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!createRes.ok || !createData.id) {
+          throw new Error(
+            `Threads create container (VIDEO) gagal: ${
+              createData.error?.message || createRes.statusText
+            }`
+          );
+        }
+        creationId = createData.id;
+        await sb.from("platform_jobs").update({ external_id: creationId }).eq("id", input.job.id);
+      }
+
+      if (!alreadyReady) {
+        let ready = false;
+        for (let i = 0; i < 14; i++) {
+          await sleep(2500);
+          const statusRes = await fetch(
+            `${THREADS_BASE}/${creationId}?fields=status,error_message&access_token=${encodeURIComponent(
+              token.accessToken
+            )}`
+          );
+          const statusData = (await statusRes.json()) as {
+            status?: string;
+            error_message?: string;
+          };
+          if (statusData.status === "FINISHED") {
+            ready = true;
+            break;
+          }
+          if (statusData.status === "ERROR" || statusData.status === "EXPIRED") {
+            await sb.from("platform_jobs").update({ external_id: null }).eq("id", input.job.id);
+            throw new Error(
+              `Threads processing gagal: ${statusData.error_message || statusData.status}`
+            );
+          }
+        }
+        if (!ready) {
+          throw new Error("Threads masih memproses media (timeout). Coba klik Retry.");
+        }
+      }
+
+      rootId = await publishThreadsContainer(threadsUserId, token.accessToken, creationId);
+    } else {
+      // Publish utas pertama (root post — TEXT atau IMAGE)
+      rootId = await createAndPublishContainer({
+        userId: threadsUserId,
+        accessToken: token.accessToken,
+        mediaType: firstMediaType,
+        text: chunks[0],
+        mediaUrl: hasMedia ? input.post.video_url : undefined,
+      });
+    }
   }
 
   // Jika ada lanjutan (chunks 2..N), otomatis sambung sebagai reply thread berantai
