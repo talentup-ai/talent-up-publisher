@@ -1,10 +1,11 @@
 name: Catatan Company IG Reels Auto-Publish
 
 on:
-  schedule:
-    # 2x sehari prime time WIB (12:00 WIB & 19:00 WIB) — aman untuk pemanasan akun baru
-    - cron: "0 5 * * *"
-    - cron: "0 12 * * *"
+  # Sementara di-pause (26 Des 2026) sambil upgrade visual ke aset ilustrasi 2.5D + acting voiceover v4.
+  # Aktifkan kembali schedule setelah pilot baru disetujui.
+  # schedule:
+  #   - cron: "0 5 * * *"
+  #   - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
       engine:
