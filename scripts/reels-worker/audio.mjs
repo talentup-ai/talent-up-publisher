@@ -1,7 +1,10 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const AUDIO_PACK_DIR = path.join(__dirname, "audio");
 const TTS_MODEL = "gemini-2.5-flash-preview-tts";
 
 export function sanitizeNoDash(s) {
@@ -34,37 +37,27 @@ export function toTtsPhonetic(s) {
     .replace(/\bEVP\b/g, "i-vi-pi")
     .replace(/\bKPI\b/g, "ke-pi-ai")
     .replace(/\bmanajer\b/gi, "menejer")
-    .replace(/\binterview\b/gi, "inter-vyu");
+    .replace(/\binterview\b/gi, "inter-vyu")
+    .replace(/\bremote\b/gi, "rimot");
 }
 
 export function fromTtsPhonetic(s) {
   return sanitizeNoDash(s)
+    .replace(/\bSivi\b/gi, "CV")
+    .replace(/si-vi/gi, "CV")
     .replace(/ha-er-de/gi, "HRD")
     .replace(/ha-er/gi, "HR")
-    .replace(/si-vi/gi, "CV")
     .replace(/a-te-es/gi, "ATS")
     .replace(/ling-in/gi, "LinkedIn")
     .replace(/pe-ka-we-te/gi, "PKWT")
     .replace(/i-vi-pi/gi, "EVP")
     .replace(/ke-pi-ai/gi, "KPI")
     .replace(/menejer/gi, "manajer")
-    .replace(/inter-vyu/gi, "interview");
+    .replace(/inter-vyu/gi, "interview")
+    .replace(/\brimot\b/gi, "remote");
 }
 
-async function callTtsApi(apiKey, promptText, multiSpeaker) {
-  const speechConfig = multiSpeaker
-    ? {
-        multiSpeakerVoiceConfig: {
-          speakerVoiceConfigs: [
-            { speaker: "PakHendra", voiceConfig: { prebuiltVoiceConfig: { voiceName: "Charon" } } },
-            { speaker: "Narator", voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
-          ],
-        },
-      }
-    : {
-        voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } },
-      };
-
+async function callSingleTts(apiKey, promptText, voiceName = "Charon") {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
@@ -74,7 +67,9 @@ async function callTtsApi(apiKey, promptText, multiSpeaker) {
         contents: [{ role: "user", parts: [{ text: promptText }] }],
         generationConfig: {
           responseModalities: ["AUDIO"],
-          speechConfig,
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+          },
         },
       }),
       signal: AbortSignal.timeout(90000),
@@ -82,42 +77,41 @@ async function callTtsApi(apiKey, promptText, multiSpeaker) {
   );
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(`Gemini TTS (${multiSpeaker ? "multi" : "single"}): ${data?.error?.message || res.statusText}`);
-    err.status = res.status;
-    throw err;
+    throw new Error(`Gemini TTS (${voiceName}): ${data?.error?.message || res.statusText}`);
   }
   const audioPart = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data)?.inlineData;
   if (!audioPart) throw new Error("Respons Gemini TTS tidak berisi audio.");
   return audioPart;
 }
 
+/**
+ * Calm, measured documentary storyteller (~127 WPM) modeled on Modal Cerita (vHlvwdyEhzg).
+ * Single consistent voice (`Charon`) — zero jarring speaker switching!
+ */
 export async function generateGeminiTts(script, outWav, apiKey) {
-  const transcriptMulti = script.ttsLines
-    .map((l) => `${l.speaker === "PakHendra" ? "PakHendra" : "Narator"}: ${toTtsPhonetic(l.text)}`)
-    .join("\n");
-  const transcriptSingle = script.ttsLines
+  const spokenText = (script.ttsLines || [])
     .map((l) => toTtsPhonetic(l.text))
-    .join(" ");
+    .filter(Boolean)
+    .join("\n");
 
-  const actingHeader = `Bacakan naskah Reels karier berbahasa Indonesia berikut dengan SANGAT NATURAL seperti pendongeng manusia asli (BUKAN robot, BUKAN pembaca berita).
-Arahan akting:
-- Aksen Jakarta/urban luwes, hangat, dan tajam saat bagian hook.
-- Jaga pelafalan singkatan Indonesia natural ("si-vi", "ha-er", "menejer", "a-te-es", "inter-vyu").
-- PakHendra: pria dewasa berwibawa, tegas di pembuka, hangat di penutup.
-- Narator: suara hidup, berjeda napas pendek di kalimat penting, tidak terburu-buru.`;
+  const actingHeader = `Bacakan narasi dokumenter pendek berbahasa Indonesia ini dengan tenang, hangat, jernih, dan penuh rasa ingin tahu — sekitar 125-135 kata per menit (seperti pencerita dewasa yang jujur, BUKAN pembaca berita TV kaku, BUKAN suara iklan bersemangat, BUKAN robot).
+
+Arahan intonasi & pelafalan:
+- Aksen Jakarta/urban natural dan luwes.
+- Beri jeda napas pendek yang tenang di setiap tanda titik, koma, atau baris baru.
+- Tekankan sedikit rasa kontras saat menyebut angka dan kalimat penutup pendek.
+- Pelafalan singkatan natural Indonesia: "si-vi", "ha-er", "menejer", "a-te-es", "inter-vyu", "rimot".
+
+Naskah:
+${spokenText}`;
 
   let audioPart;
   try {
-    audioPart = await callTtsApi(apiKey, `${actingHeader}\n\nNaskah:\n${transcriptMulti}`, true);
+    audioPart = await callSingleTts(apiKey, actingHeader, "Charon");
   } catch (e1) {
-    console.warn("TTS multi-speaker attempt 1 gagal, retry...", e1.message);
-    await new Promise((r) => setTimeout(r, 2500));
-    try {
-      audioPart = await callTtsApi(apiKey, `${actingHeader}\n\nNaskah:\n${transcriptMulti}`, true);
-    } catch (e2) {
-      console.warn("TTS multi-speaker gagal, fallback single-speaker Kore:", e2.message);
-      audioPart = await callTtsApi(apiKey, `${actingHeader}\n\nNaskah:\n${transcriptSingle}`, false);
-    }
+    console.warn("TTS Charon attempt 1 gagal, fallback Kore:", e1.message);
+    await new Promise((r) => setTimeout(r, 2000));
+    audioPart = await callSingleTts(apiKey, actingHeader, "Kore");
   }
 
   const pcmPath = outWav.replace(/\.wav$/, ".pcm");
@@ -126,7 +120,7 @@ Arahan akting:
   execFileSync("ffmpeg", [
     "-y", "-hide_banner", "-loglevel", "error",
     "-f", "s16le", "-ar", sr, "-ac", "1", "-i", pcmPath,
-    "-ar", "44100", "-ac", "2", outWav,
+    "-ar", "44100", "-ac", "1", outWav,
   ]);
   fs.rmSync(pcmPath, { force: true });
 
@@ -135,155 +129,92 @@ Arahan akting:
     ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", outWav],
     { encoding: "utf8" }
   ).trim();
-  return Math.max(12, Math.min(42, parseFloat(durStr) || 24));
+  return Math.max(12, Math.min(44, parseFloat(durStr) || 28));
 }
 
-function writeWavStereo(filePath, left, right, sr = 44100) {
-  const len = left.length;
-  const buf = Buffer.alloc(44 + len * 4);
-  buf.write("RIFF", 0);
-  buf.writeUInt32LE(36 + len * 4, 4);
-  buf.write("WAVE", 8);
-  buf.write("fmt ", 12);
-  buf.writeUInt32LE(16, 16);
-  buf.writeUInt16LE(1, 20);
-  buf.writeUInt16LE(2, 22);
-  buf.writeUInt32LE(sr, 24);
-  buf.writeUInt32LE(sr * 4, 28);
-  buf.writeUInt16LE(4, 32);
-  buf.writeUInt16LE(16, 34);
-  buf.write("data", 36);
-  buf.writeUInt32LE(len * 4, 40);
-  for (let i = 0; i < len; i++) {
-    buf.writeInt16LE(Math.round(Math.max(-0.92, Math.min(0.92, left[i])) * 32767), 44 + i * 4);
-    buf.writeInt16LE(Math.round(Math.max(-0.92, Math.min(0.92, right[i])) * 32767), 46 + i * 4);
-  }
-  fs.writeFileSync(filePath, buf);
-}
-
-function addNote(L, R, sr, t0, freq, dur, amp, decay, pan = 0, harmonic = 0.22) {
-  const i0 = Math.floor(t0 * sr);
-  const count = Math.floor(dur * sr);
-  const gl = Math.sqrt(0.5 * (1 - pan));
-  const gr = Math.sqrt(0.5 * (1 + pan));
-  for (let k = 0; k < count; k++) {
-    const idx = i0 + k;
-    if (idx >= L.length) break;
-    const tt = k / sr;
-    const env = Math.min(1, tt / 0.008) * Math.exp(-tt * decay);
-    const val = (
-      Math.sin(2 * Math.PI * freq * tt) +
-      harmonic * Math.sin(2 * Math.PI * freq * 2 * tt) * Math.exp(-tt * 9) +
-      0.06 * Math.sin(2 * Math.PI * freq * 3 * tt) * Math.exp(-tt * 14)
-    ) * env * amp;
-    L[idx] += val * gl;
-    R[idx] += val * gr;
-  }
-}
-
-export function generateBgmAndSfx(workDir, duration, engine) {
-  const sr = 44100;
-  const n = Math.ceil((duration + 0.5) * sr);
-  const L = new Float32Array(n);
-  const R = new Float32Array(n);
-
-  const minor = [220, 261.63, 293.66, 261.63, 220, 196, 246.94, 220];
-  const major = [261.63, 329.63, 392, 523.25, 392, 440, 523.25, 659.25];
-  const somber = [196, 233.08, 261.63, 233.08, 174.61, 207.65, 233.08, 196];
-
-  const isDark = engine === "dark_spotlight";
-  const isDoc = engine === "editorial_cutaway";
-  const stepSec = isDark ? 0.36 : isDoc ? 0.25 : 0.27;
-  const turnPoint = duration * (engine === "diorama_3d" ? 0.46 : 0.55);
-
-  let step = 0;
-  for (let t = 0; t < duration; t += stepSec) {
-    const fade = Math.max(0.22, 1 - Math.max(0, t - (duration - 2.4)) / 2.4);
-    const seq = isDark ? somber : t < turnPoint ? minor : major;
-    const freq = seq[step % seq.length];
-    const pan = step % 2 === 0 ? -0.24 : 0.24;
-    addNote(L, R, sr, t, freq, isDark ? 0.65 : 0.38, (isDark ? 0.055 : 0.068) * fade, isDark ? 3.8 : 6.4, pan, isDoc ? 0.14 : 0.24);
-    if (step % 4 === 0) {
-      addNote(L, R, sr, t, freq * 0.5, 0.56, 0.058 * fade, 4.2, 0, 0.1);
-    }
-    step++;
-  }
-
-  // Subtle ambient rain noise bed for dark_spotlight
-  if (isDark) {
-    let seed = 1337;
-    for (let i = 0; i < n; i++) {
-      seed = (seed * 16807) % 2147483647;
-      const noise = (seed / 2147483647) * 2 - 1;
-      const env = i < sr ? i / sr : 1;
-      L[i] += noise * 0.012 * env;
-      R[i] += noise * 0.012 * env;
-    }
-  }
-
-  const bgmPath = path.join(workDir, "bgm.wav");
-  writeWavStereo(bgmPath, L, R, sr);
-
-  // Tactile Pop Click
-  const popLen = Math.floor(0.12 * sr);
-  const pop = new Float32Array(popLen);
-  for (let i = 0; i < popLen; i++) {
-    const t = i / sr;
-    pop[i] = Math.sin(2 * Math.PI * (680 - t * 2400) * t) * Math.exp(-t * 30) * 0.5;
-  }
-  const popPath = path.join(workDir, "pop.wav");
-  writeWavStereo(popPath, pop, pop, sr);
-
-  // Crisp Whoosh
-  const whLen = Math.floor(0.32 * sr);
-  const whL = new Float32Array(whLen);
-  const whR = new Float32Array(whLen);
-  let ws = 919;
-  for (let i = 0; i < whLen; i++) {
-    const t = i / (whLen - 1);
-    ws = (ws * 48271) % 2147483647;
-    const raw = (ws / 2147483647) * 2 - 1;
-    const env = Math.sin(Math.PI * t) * 0.28;
-    whL[i] = raw * env * (1 - t * 0.5);
-    whR[i] = raw * env * (0.5 + t * 0.5);
-  }
-  const whooshPath = path.join(workDir, "whoosh.wav");
-  writeWavStereo(whooshPath, whL, whR, sr);
-
-  // Sub Drop
-  const subLen = Math.floor(0.55 * sr);
-  const sub = new Float32Array(subLen);
-  for (let i = 0; i < subLen; i++) {
-    const t = i / sr;
-    sub[i] = Math.sin(2 * Math.PI * (120 * Math.exp(-t * 3.8) + 36) * t) * Math.exp(-t * 5.2) * 0.52;
-  }
-  const subPath = path.join(workDir, "sub_drop.wav");
-  writeWavStereo(subPath, sub, sub, sr);
-
-  // Warm Chime Ding
-  const dingLen = Math.floor(0.75 * sr);
-  const ding = new Float32Array(dingLen);
-  for (let i = 0; i < dingLen; i++) {
-    const t = i / sr;
-    ding[i] = (Math.sin(2 * Math.PI * 1046.5 * t) * 0.45 + Math.sin(2 * Math.PI * 1568 * t) * 0.30) * Math.exp(-t * 5) * 0.42;
-  }
-  const dingPath = path.join(workDir, "ding.wav");
-  writeWavStereo(dingPath, ding, ding, sr);
-
-  return { bgmPath, popPath, whooshPath, subPath, dingPath };
+export function getStudioAudioAssets() {
+  return {
+    bgmDark: path.join(AUDIO_PACK_DIR, "bgm_dark.mp3"),
+    bgmWarm: path.join(AUDIO_PACK_DIR, "bgm_warm.mp3"),
+    sfxPop: path.join(AUDIO_PACK_DIR, "sfx_pop.mp3"),
+    sfxWhoosh: path.join(AUDIO_PACK_DIR, "sfx_whoosh.mp3"),
+    sfxClick: path.join(AUDIO_PACK_DIR, "sfx_click.mp3"),
+    sfxChime: path.join(AUDIO_PACK_DIR, "sfx_chime.mp3"),
+  };
 }
 
 export function buildWordsTimeline(script, speechDuration) {
-  const allWords = script.ttsLines
-    .flatMap((l) => fromTtsPhonetic(l.text).split(/\s+/))
-    .filter(Boolean);
-  const totalChars = allWords.reduce((s, w) => s + Math.max(2, w.length), 0) || 1;
+  const entries = [];
+  for (const line of script.ttsLines || []) {
+    const words = fromTtsPhonetic(line.text).split(/\s+/).filter(Boolean);
+    words.forEach((text, i) => entries.push({ text, endOfLine: i === words.length - 1 }));
+  }
+  const totalWeight = entries.reduce((s, w) => s + Math.max(2, w.text.length) + (w.endOfLine ? 4 : 0), 0) || 1;
   let cur = 0.08;
   const usable = Math.max(8, speechDuration - 0.35);
-  return allWords.map((text) => {
-    const span = (Math.max(2, text.length) / totalChars) * usable;
-    const item = { text, start: Number(cur.toFixed(3)), end: Number((cur + span).toFixed(3)) };
-    cur += span;
+  return entries.map((w) => {
+    const span = (Math.max(2, w.text.length) / totalWeight) * usable;
+    const pause = w.endOfLine ? (4 / totalWeight) * usable : 0;
+    const item = { text: w.text, start: Number(cur.toFixed(3)), end: Number((cur + span).toFixed(3)) };
+    cur += span + pause;
     return item;
   });
+}
+
+/**
+ * Mix documentary VO + subtle dual-mood Studio_Pack music + gentle editorial SFX into lightweight MP4.
+ */
+export function encodeWithStudioAudio({ framesDir, fps, voWav, duration, speechEnd, outMp4, sceneCount = 4 }) {
+  const a = getStudioAudioAssets();
+  const pivot = Number((speechEnd * 0.52).toFixed(2));
+  const darkEnd = Number(Math.min(duration, pivot + 1.2).toFixed(2));
+  const warmDelayMs = Math.round(Math.max(0, pivot - 0.8) * 1000);
+  const warmLen = Number(Math.max(2, duration - pivot + 1.0).toFixed(2));
+  const stepMs = Math.round((speechEnd / Math.max(2, sceneCount)) * 1000);
+  const endMs = Math.round(speechEnd * 1000);
+
+  const hasVo = voWav && fs.existsSync(voWav);
+  const args = ["-y", "-hide_banner", "-loglevel", "error", "-framerate", String(fps), "-i", path.join(framesDir, "f_%05d.jpg")];
+
+  if (hasVo) {
+    args.push(
+      "-i", voWav,       // 1
+      "-i", a.bgmDark,   // 2
+      "-i", a.bgmWarm,   // 3
+      "-i", a.sfxWhoosh, // 4
+      "-i", a.sfxClick,  // 5
+      "-i", a.sfxChime,  // 6
+      "-filter_complex",
+      `[1:a]aresample=44100,pan=stereo|c0=c0|c1=c0,volume=1.35,apad=pad_dur=3.5,atrim=0:${duration.toFixed(2)}[vo];` +
+      `[2:a]aresample=44100,aloop=loop=-1:size=2e+09,atrim=0:${darkEnd},afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0.5, darkEnd - 1.5).toFixed(2)}:d=1.5,volume=0.18[bd];` +
+      `[3:a]aresample=44100,aloop=loop=-1:size=2e+09,atrim=0:${warmLen},adelay=${warmDelayMs}|${warmDelayMs},afade=t=in:st=${(warmDelayMs / 1000).toFixed(2)}:d=1.6,afade=t=out:st=${Math.max(1, duration - 2.0).toFixed(2)}:d=2.0,volume=0.18[bw];` +
+      `[4:a]aresample=44100,asplit=2[w1r][w2r];` +
+      `[w1r]volume=0.18,adelay=${stepMs}|${stepMs}[w1];[w2r]volume=0.22,adelay=${endMs}|${endMs}[w2];` +
+      `[5:a]aresample=44100,volume=0.22,adelay=${stepMs * 2}|${stepMs * 2}[ck];` +
+      `[6:a]aresample=44100,volume=0.28,adelay=${endMs + 150}|${endMs + 150}[ch];` +
+      `[vo][bd][bw][w1][w2][ck][ch]amix=inputs=7:normalize=0:duration=first,loudnorm=I=-15:TP=-1.5:LRA=9[aout]`
+    );
+  } else {
+    args.push(
+      "-i", a.bgmDark,   // 1
+      "-i", a.bgmWarm,   // 2
+      "-i", a.sfxWhoosh, // 3
+      "-i", a.sfxChime,  // 4
+      "-filter_complex",
+      `[1:a]aresample=44100,aloop=loop=-1:size=2e+09,atrim=0:${darkEnd},afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0.5, darkEnd - 1.5).toFixed(2)}:d=1.5,volume=0.45[bd];` +
+      `[2:a]aresample=44100,aloop=loop=-1:size=2e+09,atrim=0:${warmLen},adelay=${warmDelayMs}|${warmDelayMs},afade=t=in:st=${(warmDelayMs / 1000).toFixed(2)}:d=1.6,afade=t=out:st=${Math.max(1, duration - 2.0).toFixed(2)}:d=2.0,volume=0.45[bw];` +
+      `[3:a]aresample=44100,volume=0.24,adelay=${stepMs}|${stepMs}[w1];` +
+      `[4:a]aresample=44100,volume=0.32,adelay=${endMs}|${endMs}[ch];` +
+      `[bd][bw][w1][ch]amix=inputs=4:normalize=0:duration=longest,atrim=0:${duration.toFixed(2)},loudnorm=I=-16:TP=-1.5:LRA=8[aout]`
+    );
+  }
+
+  args.push(
+    "-map", "0:v", "-map", "[aout]",
+    "-t", duration.toFixed(2),
+    "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
+    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+    outMp4
+  );
+  execFileSync("ffmpeg", args);
 }

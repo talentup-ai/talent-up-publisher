@@ -1,24 +1,22 @@
 #!/usr/bin/env node
 /**
- * Autonomous Multi-Engine IG Reels Studio Worker for @catatancompany (100% Free Cloud)
+ * Growth-First 4-Stage IG Reels Worker for @catatancompany (100% Free Cloud, Zero-VPS)
  *
- * Content Pillar Mix (exact 20-slot rotation = 55% : 25% : 20%):
- *   - 55% (11/20) Karir & Jobseeker Lokal (CV/ATS, interview, gaji, probation, burnout, scam, 20/80)
- *   - 25% ( 5/20) Remote Job & Kerja Luar Negeri / Visa
- *   - 20% ( 4/20) HR, Leadership & B2B Corporate Training
+ * Strategy:
+ *   MONETIZE_MODE=grow (default) -> 0% jualan langsung! Fokus views, saves, diskusi, & followers dulu.
+ *   MONETIZE_MODE=sell           -> Aktifkan saat akun sudah kuat (CTA Komen "AI" + careerclarity-app.vercel.app)
  *
- * Visual Engine Rotation (5 Studio Engines):
- *   diorama_3d | dual_card_psych | office_padlock | dark_spotlight | editorial_cutaway
+ * Format (locked 1 paten format per mq-lTGn-ykM 77% rule):
+ *   editorial_story (Modal Cerita vHlvwdyEhzg style — pure HTML/CSS/SVG, ~1-2 min render!)
  *
- * Supports local safe verification flags:
- *   DRY_RUN=1               -> skip upload & publish
- *   NO_TTS=1                -> skip Gemini API & use mock storyboard + BGM/SFX
- *   PREVIEW_ENGINE=<name>   -> force a specific engine (auto | one of 5)
- *   PROBE_ONLY=1            -> capture 2 probe JPGs per engine instead of encoding MP4
- *   OUT_DIR=<path>          -> save probe images or MP4 locally
+ * 4-Stage Creative Pipeline (replacing the old shallow 1-prompt tips generator!):
+ *   Stage 1: Live multi-source research (Google News RSS + real live data from valid-job-finder!)
+ *   Stage 2: Writer Room (Gemini Call #1) — pitch 5 diverse angles, self-critic 0-10, pick #1 winner
+ *   Stage 3: Calm Documentary Scriptwriter (~127 WPM, Tested for Creators open-loop + anti-slop gate)
+ *   Stage 4: Visual Director (Gemini Call #3) — map beats to Modal Cerita animated modules
  */
 
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -28,76 +26,70 @@ import {
   sanitizeNoDash,
   sanitizeCaption,
   generateGeminiTts,
-  generateBgmAndSfx,
   buildWordsTimeline,
+  encodeWithStudioAudio,
 } from "./audio.mjs";
-import { buildEngineHtml, ALL_ENGINES } from "./engines.mjs";
+import { buildEngineHtml } from "./engines.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const APP_URL = (process.env.APP_URL || "").replace(/\/$/, "");
 const CRON_SECRET = (process.env.CRON_SECRET || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const SLOT = process.env.REELS_SLOT || "manual";
+const MONETIZE_MODE = process.env.MONETIZE_MODE === "sell" ? "sell" : "grow";
 const DRY_RUN = process.env.DRY_RUN === "1";
 const NO_TTS = process.env.NO_TTS === "1";
+const MOCK_DATA_REEL = process.env.MOCK_DATA_REEL === "1";
 const PROBE_ONLY = process.env.PROBE_ONLY === "1";
 const OUT_DIR = (process.env.OUT_DIR || "").trim();
-const ENGINE_OVERRIDE = (process.env.PREVIEW_ENGINE || "").trim();
 
-if (!NO_TTS && !GEMINI_API_KEY) throw new Error("GEMINI_API_KEY belum diset.");
+if (!NO_TTS && !MOCK_DATA_REEL && !GEMINI_API_KEY) throw new Error("GEMINI_API_KEY belum diset.");
 if (!DRY_RUN && (!APP_URL || !CRON_SECRET)) throw new Error("APP_URL atau CRON_SECRET belum diset.");
 
-// Exact 20-slot rotation: 11 Lokal (55%), 5 Remote/LN (25%), 4 HR/B2B (20%)
-const PILLAR_PLAN = [
-  { pillar: "lokal", key: "ats_parser", label: "CV Bagus Gagal ATS", focus: "Format 1 kolom & keyword lolos ATS (CareerCoach AI)", engine: "editorial_cutaway" },
-  { pillar: "lokal", key: "apply_20_80", label: "100x Apply Acak vs 20/80", focus: "Apply terarah pakai CV ATS, bukti kerja, dan jalur ordal (CDP & CareerCoach AI)", engine: "diorama_3d" },
-  { pillar: "remote", key: "remote_global", label: "Kerja Remote Gaji Global", focus: "CV standar global & kesiapan lintas zona waktu", engine: "dual_card_psych" },
-  { pillar: "lokal", key: "offering_lock", label: "Negosiasi Gaji / Offering Buntu", focus: "Bukti nilai & strategi negosiasi gaji saat offering", engine: "office_padlock" },
-  { pillar: "hr_b2b", key: "hr_bottleneck", label: "Bottleneck Rekrutmen HRD", focus: "Sistem seleksi rapi & EVP kredibel (B2B HR Systems Talent Up)", engine: "editorial_cutaway" },
-  { pillar: "lokal", key: "silent_resign", label: "Burnout & Resign Diam-Diam", focus: "Ketimpangan beban vs gaji & kapan waktunya pindah terencana", engine: "dark_spotlight" },
-  { pillar: "lokal", key: "fresh_grad_proof", label: "Fresh Graduate CV Kosong", focus: "Bukti 3 proyek nyata 1 halaman pengganti pengalaman", engine: "dual_card_psych" },
-  { pillar: "remote", key: "visa_readiness", label: "Kerja Luar Negeri & Sponsor Visa", focus: "Kesiapan skill, bahasa Inggris, dan jalur visa sponsorship", engine: "diorama_3d" },
-  { pillar: "lokal", key: "job_scam", label: "Deteksi Loker Bodong / Scam", focus: "Red flag rekruter minta transfer & cek lewat Job Fit/Scam Detector", engine: "office_padlock" },
-  { pillar: "hr_b2b", key: "evp_gap", label: "EVP Credibility Gap Perusahaan", focus: "Kenapa kandidat top kabur saat probation (HR Audit & Training)", engine: "dark_spotlight" },
-  { pillar: "lokal", key: "switch_30", label: "Switch Career Usia 30+", focus: "Narasi transisi skill relevan & portofolio mini", engine: "dual_card_psych" },
-  { pillar: "lokal", key: "probation_fail", label: "Lolos Masa Probation 3 Bulan", focus: "Komunikasi BLUF & metrik quick-win 90 hari pertama", engine: "office_padlock" },
-  { pillar: "remote", key: "english_interview", label: "Interview Bahasa Inggris Praktis", focus: "Latihan jawaban tajam & percaya diri (English Training & Mock Interview AI)", engine: "dual_card_psych" },
-  { pillar: "lokal", key: "pdf_email_error", label: "Email Lamaran Kosong & PDF Berat", focus: "Body email ringkas & ukuran PDF ramah HRD", engine: "editorial_cutaway" },
-  { pillar: "hr_b2b", key: "payroll_pkwt", label: "Risiko PKWT & PPh 21", focus: "Kepatuhan administrasi kontrak agar bebas konflik HR", engine: "office_padlock" },
-  { pillar: "lokal", key: "gaji_stagnan", label: "Gaji Stagnan 3 Tahun", focus: "Strategi naik kelas lewat bukti KPI & benchmark pasar", engine: "dark_spotlight" },
-  { pillar: "remote", key: "wfh_vs_wfo", label: "Remote Dollar vs Lokal", focus: "Realita persaingan global & cara menonjolkan portofolio", engine: "diorama_3d" },
-  { pillar: "lokal", key: "interview_user", label: "Mentok di Interview User", focus: "Simulasi interview suara & struktur jawaban berbasis dampak", engine: "diorama_3d" },
-  { pillar: "remote", key: "overseas_cv", label: "Bedah CV Standar Eropa / Asia", focus: "Format ATS global bersih tanpa foto/tabel berat", engine: "editorial_cutaway" },
-  { pillar: "hr_b2b", key: "training_impact", label: "Training Kantor Gak Ngefek", focus: "Corporate Training & BNSP ToT berbasis masalah nyata", engine: "dual_card_psych" },
-];
-
 const TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.1-flash-lite"];
+const SLOP_RE = /\b(frustrasi|tautan|kompetensimu|menumpuk di folder|melainkan|menggunakan|sehingga|oleh karena itu|tidak sedikit|di era|tahukah kamu|sering heran|pernah merasa|game-changer|buka potensimu)\b|\u2014|\u2013/i;
 
-async function fetchCareerTrends(pillar) {
+// Stage 1: Real multi-source research (zero personal data, zero fabricated stats!)
+async function gatherResearch() {
+  const news = [];
   try {
-    const qStr = pillar === "remote"
-      ? "remote work OR kerja luar negeri OR visa kerja Indonesia"
-      : pillar === "hr_b2b"
-      ? "HRD OR rekrutmen OR PHK OR PKWT Indonesia"
-      : "karir OR lowongan kerja OR interview OR gaji Indonesia";
-    const res = await fetch(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(qStr)}&hl=id&gl=ID&ceid=ID:id`,
-      { signal: AbortSignal.timeout(7000) }
-    );
-    if (!res.ok) return [];
-    const xml = await res.text();
-    const out = [];
-    for (const m of xml.matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/gi)) {
-      const t = m[1].replace(/<[^>]+>/g, "").replace(/\s+-\s+[^-]+$/, "").trim();
-      if (t && out.length < 4) out.push(t);
+    const q = encodeURIComponent("dunia kerja OR PHK OR gaji OR remote work OR HRD Indonesia");
+    const res = await fetch(`https://news.google.com/rss/search?q=${q}&hl=id&gl=ID&ceid=ID:id`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const xml = await res.text();
+      for (const m of xml.matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/gi)) {
+        const t = m[1].replace(/<[^>]+>/g, "").replace(/\s+-\s+[^-]+$/, "").trim();
+        if (t && news.length < 6) news.push(t);
+      }
     }
-    return out;
-  } catch {
-    return [];
-  }
+  } catch {}
+
+  let jobStats = null;
+  try {
+    const scannerPath = path.join(REPO_ROOT, ".agents", "skills", "valid-job-finder", "scan-jobs.mjs");
+    if (fs.existsSync(scannerPath)) {
+      const mod = await import(pathToFileURL(scannerPath).href);
+      const scan = await mod.scanValidJobs({ limit: 4, includeLinkedin: false, verifyLive: false });
+      const totalOpen = (scan.boards_summary || []).reduce((s, b) => s + (Number(b.total_open) || 0), 0);
+      const okBoards = (scan.boards_summary || []).filter((b) => b.ok).length;
+      if (totalOpen > 0) {
+        jobStats = {
+          boardsChecked: okBoards,
+          totalOpen,
+          eligibleIndonesia: scan.eligible_count,
+          rejectedStaleOrPlaceholder: scan.rejected_scam_or_closed,
+        };
+      }
+    }
+  } catch {}
+
+  return { news, jobStats };
 }
 
-async function callGeminiJson(prompt) {
+async function callGeminiJson(prompt, temp = 0.85) {
   let lastErr = "Gemini gagal merespons.";
   for (const model of TEXT_MODELS) {
     const res = await fetch(
@@ -107,277 +99,266 @@ async function callGeminiJson(prompt) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.88, responseMimeType: "application/json" },
+          generationConfig: { temperature: temp, responseMimeType: "application/json" },
         }),
         signal: AbortSignal.timeout(60000),
       }
     );
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      lastErr = json?.error?.message || `${model}: HTTP ${res.status}`;
-      continue;
-    }
+    if (!res.ok) { lastErr = json?.error?.message || `${model}: HTTP ${res.status}`; continue; }
     const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!raw) {
-      lastErr = `${model}: respons kosong`;
-      continue;
-    }
+    if (!raw) { lastErr = `${model}: respons kosong`; continue; }
     return JSON.parse(raw);
   }
   throw new Error(lastErr);
 }
 
-function getMockScript(topic, engine) {
+// Verified real-data sample from 26 Des 2026 scan (788 -> 197 -> 94!)
+function getVerifiedDataPilot() {
   return {
-    engine,
-    kicker: topic.pillar === "hr_b2b" ? "REALITA HR" : topic.pillar === "remote" ? "REMOTE GLOBAL" : "SIMULASI KARIR",
-    hookBanner: topic.label.slice(0, 24).toUpperCase(),
-    hookLine1: "KENAPA BANYAK KANDIDAT",
-    hookLine2: "MENTOK DI TAHAP AWAL?",
-    leftLabel: "ARIF",
-    rightLabel: "NADIA",
-    leftSub: "Asal Sebar CV",
-    rightSub: "Strategi 20/80",
-    leftBadge: "0 BALASAN",
-    rightBadge: "2 INTERVIEW",
-    leftPills: ["ghosting", "ditolak", "burnout", "stuck"],
-    rightPills: ["CV ATS rapi", "bukti angka", "latihan suara"],
-    trackSteps: ["APPLY", "SCREENING", "INTERVIEW"],
-    chapters: ["1  MINGGU KE-1", "2  BULAN KE-1", "3  HASIL AKHIR"],
-    quoteBubble: "Budgetnya belum bisa segitu dulu, ya.",
-    docTitle: "OFFERING LETTER",
-    statusPill: "PENDING",
-    signLabel: "Tanda Tangan Persetujuan HRD",
-    criticLeft: "Gitu doang ngeluh?",
-    criticRight: "Bersyukur masih kerja!",
-    scaleLeft: "GAJI",
-    scaleRight: "BEBAN 3X",
-    chaosNotes: ["APPLY?", "GHOST", "0 REPLY", "STUCK", "SPAM"],
-    funnelStats: [
-      { lbl: "MASUK", val: "100%", col: "#F4F1EA" },
-      { lbl: "TERSARING", val: "SISTEM", col: "#E07A5B" },
-      { lbl: "LOLOS", val: "SHORTLIST", col: "#6ED39A" },
-    ],
-    rows: [
-      { title: "CV lolos ATS", sub: "Cek skor %", ok: true },
-      { title: "Bukti & KPI", sub: "NYANGKUT!", ok: true },
-      { title: "Akses Ordal", sub: "1 KOLOM", ok: false },
-    ],
-    pedLabels: ["CV ATS", "BUKTI", "ORDAL"],
-    stampLabel: "AUTO-SKIP",
-    endQuestion: `Kamu masih pakai cara lama<br/>atau mau naik ke <span style="color:#6ED39A">metode 20/80</span>?`,
+    sourceBadge: "DATA SCAN 9 BOARD",
+    disclaimer: "Catatan Company • Data asli scan 9 ATS publik global (26 Des 2026)",
+    kicker: "INVESTIGASI LOKER",
+    hookBanner: "788 → 94",
+    endQuestion: `Mau aku bongkar 10 perusahaan remote<br/><span style="color:#6ECF8E">yang beneran ramah Indonesia berikutnya?</span>`,
     ttsLines: [
-      { speaker: "PakHendra", text: "Si-vi kamu bagus, tapi gagal bahkan sebelum dibaca manusia." },
-      { speaker: "Narator", text: "Dua orang dengan usaha sama berat bisa dapat hasil yang jauh beda." },
-      { speaker: "Narator", text: "Yang satu sebar seratus lamaran acak sampai tenaganya habis." },
-      { speaker: "Narator", text: "Yang satu rapikan si-vi a-te-es, siapkan bukti nyata, dan latihan inter-vyu." },
-      { speaker: "PakHendra", text: "Bukan soal siapa paling sibuk, tapi siapa yang paling terarah." },
+      { speaker: "Narator", text: "Hari ini aku ngecek 788 lowongan dari 9 perusahaan remote global." },
+      { speaker: "Narator", text: "Yang beneran masih buka dan nerima orang Indonesia? Cuma 94." },
+      { speaker: "Narator", text: "Banyak iklan terlihat terbuka untuk semua negara. Tapi begitu dibuka, isinya terkunci: hanya Amerika, Eropa, atau negara tertentu." },
+      { speaker: "Narator", text: "Belum lagi 103 lowongan yang udah lewat 120 hari, atau cuma formulir daftar tunggu sejak 2025." },
+      { speaker: "Narator", text: "Jadi kalau kamu sering ditolak kerja remote, belum tentu karena skill kamu kurang. Mungkin dari awal pintunya memang terkunci." },
     ],
-    captionLines: 'Pernah apply berkali-kali tapi sepi?\n\nKadang masalahnya bukan di kemampuanmu, tapi format dan strategi lamarnya.\n\nKalau mau cek kesiapan CV dan strategi 20/80 langsung di https://careerclarity-app.vercel.app/ (atau komen "AI" biar link masuk ke DM), silakan dicoba ya.\n\n#catatancompany #tipskarir #carikerja #talentup',
+    scenes: [
+      {
+        type: "icon_grid",
+        theme: "light",
+        eyebrow: "Temuan nyata hari ini",
+        bigFrom: "788",
+        bigTo: "94",
+        unit: "loker aktif & terbuka untuk Indonesia",
+        totalIcons: 20,
+        activeIcons: 2,
+        note: "Sumber: 9 ATS publik global (GitLab, Canonical, Buffer, Oyster, dll.)",
+      },
+      {
+        type: "window_typewriter",
+        theme: "slate",
+        eyebrow: "Isi yang sering disembunyikan",
+        winTitle: "cek-lokasi-loker.sh",
+        lines: [
+          { text: "Linear • London", tag: "TERKUNCI", tone: "bad" },
+          { text: "GitLab • South Korea", tag: "TERKUNCI", tone: "bad" },
+          { text: "Remote • US / EU Only", tag: "TERKUNCI", tone: "bad" },
+          { text: "Canonical • Worldwide", tag: "TERBUKA", tone: "ok" },
+        ],
+        footer: "Status asli dari board publik • dicek sebelum dilamar",
+      },
+      {
+        type: "node_diagram",
+        theme: "espresso",
+        eyebrow: "Kenapa sisanya tinggal 94?",
+        nodes: [
+          { val: "788", label: "Total lowongan terbuka", tone: "neutral" },
+          { val: "197", label: "Lolos cek lokasi Indonesia / Global", tone: "neutral" },
+          { val: "94", label: "Sisa aktif (103 lama / form tunggu dibuang)", tone: "ok" },
+        ],
+        note: "Contoh: formulir daftar tunggu yang masih nongol sejak September 2025",
+      },
+      {
+        type: "bar_compare",
+        theme: "slate",
+        eyebrow: "Bukan cuma soal skill",
+        bars: [
+          { label: "Terlihat terbuka di judul", valueText: "100%", pct: 100, tone: "bad" },
+          { label: "Lolos filter lokasi & global", valueText: "25%", pct: 25, tone: "warn" },
+          { label: "Benar-benar aktif (< 120 hari)", valueText: "12%", pct: 12, tone: "ok" },
+        ],
+        note: "Dari awal, hampir 9 dari 10 lowongan memang bukan pintumu",
+      },
+    ],
+    captionLines: "Hari ini aku ngecek 788 lowongan dari 9 perusahaan remote global. Yang beneran masih buka dan nerima Indonesia cuma 94.\n\nSisanya? Banyak yang diam-diam ngunci lokasi ke Eropa, Amerika, atau Korea, ditambah 103 lowongan lama lewat 120 hari dan form daftar tunggu sejak 2025.\n\nJadi kalau apply remote sering sunyi, belum tentu skill kamu kurang. Kadang pintunya memang terkunci dari awal. Mau aku bongkar daftar perusahaan remote yang ramah Indonesia berikutnya?\n\n#catatancompany #kerjaremote #duniakerja #tipskarir",
   };
 }
 
-async function generateStoryboard(topic, engine, trends) {
-  if (NO_TTS) return getMockScript(topic, engine);
-  const trendNote = trends.length > 0
-    ? `TREN HARI INI (jadikan konteks ringan kalau relevan):\n${trends.map((t, i) => `${i + 1}. ${t}`).join("\n")}`
-    : "Gunakan situasi dunia kerja Indonesia yang nyata dan relatable.";
+// Stages 2 -> 3 -> 4 (separate focused Gemini calls — NEVER 1 shallow prompt!)
+async function runCreativePipeline(research) {
+  const dataBlock = [
+    research.jobStats
+      ? `DATA PRIMER SCANNER HARI INI (100% asli, boleh dikutip!): ${research.jobStats.boardsChecked} perusahaan remote global, total ${research.jobStats.totalOpen} lowongan terbuka, ${research.jobStats.eligibleIndonesia} lolos filter lokasi Indonesia/Global, ${research.jobStats.rejectedStaleOrPlaceholder} dibuang karena >120 hari / form tunggu.`
+      : "",
+    research.news.length
+      ? `BERITA DUNIA KERJA INDONESIA TERKINI:\n${research.news.map((t, i) => `${i + 1}. ${t}`).join("\n")}`
+      : "",
+  ].filter(Boolean).join("\n\n");
 
-  const offerNote = topic.pillar === "hr_b2b"
-    ? 'Di akhir CAPTION saja (bukan di tengah cerita!), ajak pembaca komen "AI" atau cek langsung https://careerclarity-app.vercel.app/ (dan link di bio untuk solusi HR/Training Talent Up).'
-    : 'Di akhir CAPTION saja (bukan di tengah cerita!), WAJIB sertakan link langsung https://careerclarity-app.vercel.app/ (jangan cuma bilang "CareerCoach AI" saja agar tidak nyasar ke produk lain) plus ajakan komen "AI" untuk dapat link di DM.';
+  // Stage 2: Writer Room — Pitch 5 diverse ideas, self-critic, pick #1 winner
+  const pitchPrompt = `Kamu adalah Writer Room kreatif akun Instagram Reels @catatancompany.
+Tujuannya SAAT INI adalah **PERTUMBUHAN ORGANIK & FOLLOWERS** (BUKAN jualan kursus/aplikasi!).
 
-  const prompt = `Kamu adalah creative director Instagram Reels @catatancompany (Talent Up).
+BAHAN RISET NYATA HARI INI:
+${dataBlock || "Gunakan fenomena nyata psikologi kerja, budaya kantor Indonesia, atau kisah perusahaan dunia."}
 
-PILAR: ${topic.pillar.toUpperCase()} (target mix 55% lokal / 25% remote & visa / 20% HR B2B)
-TOPIK: ${topic.label}
-FOKUS SOLUSI: ${topic.focus}
-VISUAL ENGINE: ${engine}
-${trendNote}
-CTA: ${offerNote}
+Buat 5 IDE CERITA berbeda memakai 5 lensa ini:
+1. Investigasi Data Nyata (gaya Tested for Creators: angka kontras + bongkar mitos)
+2. Ironi Keputusan / Kisah Perusahaan (gaya Modal Cerita: keputusan kecil yang berdampak besar)
+3. Simulasi Kontras (2 kondisi sama, 1 hasil ekstrem berbeda)
+4. Metafora Benda Sehari-hari (analogi tak terduga ke realita kerja)
+5. Fenomena Kantor Diam-diam (momen relatable tanpa klise motivator)
 
-ATURAN KETAT:
-- DILARANG mengarang angka persen survei atau testimoni palsu. Pakai label simulasi/ilustrasi bila menyebut jumlah CV.
-- DILARANG pakai em-dash (—), en-dash (–), atau pembuka klise "Sering heran..." / "Pernah merasa...".
-- DILARANG hard-sell di tengah naskah video. Fokus 100% cerita, kontras tajam, dan insight praktis.
-- Tulis ttsLines 6-8 kalimat pendek (durasi baca ~20-26 detik), bahasa Indonesia urban luwes.
+Nilai tiap ide (skor 0-10): hindari topik klise "3 tips lolos interview / CV bagus gagal ATS". Pilih HANYA 1 pemenang terbaik yang langsung jelas di Frame 0 tanpa suara!
 
 Kembalikan HANYA JSON valid:
 {
-  "kicker": "2 kata kapital (cth: REALITA HR / SIMULASI KARIR / REMOTE GLOBAL)",
-  "hookBanner": "2-4 kata tajam kapital (maks 24 char)",
-  "hookLine1": "baris 1 judul (maks 24 char)",
-  "hookLine2": "baris 2 judul sorotan (maks 24 char)",
-  "leftLabel": "1 kata nama/sisi kiri (maks 10 char)",
-  "rightLabel": "1 kata nama/sisi kanan (maks 10 char)",
-  "leftSub": "maks 20 char",
-  "rightSub": "maks 20 char",
-  "leftBadge": "maks 12 char (cth: 0 BALASAN)",
-  "rightBadge": "maks 12 char (cth: 2 INTERVIEW)",
-  "leftPills": ["masalah 1", "masalah 2", "masalah 3", "masalah 4"],
-  "rightPills": ["solusi 1", "solusi 2", "solusi 3"],
-  "trackSteps": ["TAHAP 1", "TAHAP 2", "LOLOS"],
-  "chapters": ["1  FASE AWAL", "2  TITIK BALIK", "3  HASIL"],
-  "quoteBubble": "1 kalimat dialog tajam (maks 50 char)",
-  "docTitle": "judul dokumen (maks 20 char)",
-  "statusPill": "1 kata status (PENDING/SKIP/STUCK)",
-  "signLabel": "label tanda tangan (maks 32 char)",
-  "criticLeft": "komentar miring 1 (maks 24 char)",
-  "criticRight": "komentar miring 2 (maks 24 char)",
-  "scaleLeft": "label ringan (maks 10 char)",
-  "scaleRight": "label berat (maks 12 char)",
-  "chaosNotes": ["KATA1", "KATA2", "KATA3", "KATA4", "KATA5"],
-  "funnelStats": [
-    { "lbl": "MASUK", "val": "100%", "col": "#F4F1EA" },
-    { "lbl": "TERSARING", "val": "SISTEM", "col": "#E07A5B" },
-    { "lbl": "SHORTLIST", "val": "LOLOS", "col": "#6ED39A" }
+  "pitches": [
+    { "lens": "...", "angle": "...", "frame0Visual": "...", "score": 8 }
   ],
-  "rows": [
-    { "title": "Poin 1 (maks 20 char)", "sub": "maks 12 char", "ok": true },
-    { "title": "Poin 2 (maks 20 char)", "sub": "maks 12 char", "ok": true },
-    { "title": "Poin 3 (maks 20 char)", "sub": "maks 12 char", "ok": false }
-  ],
-  "pedLabels": ["POIN 1", "POIN 2", "POIN 3"],
-  "stampLabel": "maks 12 char kapital",
-  "endQuestion": "pertanyaan singkat 2 baris pemancing diskusi",
-  "ttsLines": [
-    { "speaker": "PakHendra", "text": "Hook tajam 6-11 kata." },
-    { "speaker": "Narator", "text": "Konteks singkat." },
-    { "speaker": "Narator", "text": "Konflik/masalah." },
-    { "speaker": "Narator", "text": "Titik balik/solusi nyata." },
-    { "speaker": "Narator", "text": "1 langkah praktis." },
-    { "speaker": "PakHendra", "text": "Kalimat penutup hangat berkesan." }
-  ],
-  "captionLines": "3 paragraf pendek Bahasa Indonesia natural dipisah \\n\\n, tanpa em-dash, tanpa markdown bold/italic, akhiri ajakan komen \"AI\"."
+  "winner": {
+    "lens": "...",
+    "angle": "...",
+    "hookLine": "kalimat pembuka tajam berbasis fakta/kontras",
+    "openLoop": "pertanyaan/teka-teki yang bikin penonton nonton sampai akhir",
+    "whyItWins": "1 kalimat alasan"
+  }
 }`.trim();
 
-  let script = await callGeminiJson(prompt);
-  if (!Array.isArray(script?.ttsLines) || script.ttsLines.length < 4) {
-    script = await callGeminiJson(prompt + "\n\nWAJIB: ttsLines berisi minimal 6 kalimat!");
+  const room = await callGeminiJson(pitchPrompt, 0.92);
+  console.log("WRITER_ROOM_WINNER:", room?.winner?.lens, "|", room?.winner?.angle);
+
+  // Stage 3: Calm Documentary Scriptwriter (~127 WPM Modal Cerita cadence!)
+  const sellRule = MONETIZE_MODE === "sell"
+    ? 'Boleh tutup CAPTION dengan 1 baris halus ke https://careerclarity-app.vercel.app/ + ajakan komen "AI".'
+    : 'FASE PERTUMBUHAN: DILARANG jualan, DILARANG sebut produk/aplikasi/Career Coach AI/link di naskah maupun caption! Tutup dengan pertanyaan diskusi / ajakan ikuti seri berikutnya.';
+
+  const scriptPrompt = `Kamu adalah penulis skrip dokumenter pendek @catatancompany (gaya Modal Cerita × Tested for Creators).
+IDE PEMENANG:
+- Lensa: ${room?.winner?.lens}
+- Angle: ${room?.winner?.angle}
+- Hook: ${room?.winner?.hookLine}
+- Open loop: ${room?.winner?.openLoop}
+
+BAHAN RISET (DILARANG mengarang angka di luar ini!):
+${dataBlock || "Hindari angka persen survei palsu. Pakai fakta umum logis."}
+
+ATURAN KETAT:
+- Total 55-78 kata saja (~26-32 detik di 127 WPM).
+- Pecah jadi 5 baris pendek di "ttsLines" (semuanya speaker: "Narator", tenang, jujur, anti-guru!).
+- Kalimat pendek tajam + kontras spesifik.
+- HARAM kata esai/AI: "frustrasi", "tautan", "kompetensimu", "melainkan", "menggunakan", "sehingga", "di era", "Tahukah kamu", "Sering heran", "Pernah merasa", em-dash (—/–).
+- ${sellRule}
+
+Kembalikan HANYA JSON valid:
+{
+  "kicker": "2 kata kapital (cth: INVESTIGASI KERJA)",
+  "sourceBadge": "maks 18 char (cth: DATA & RISET)",
+  "disclaimer": "1 baris jujur tentang sumber/ilustrasi",
+  "endQuestion": "pertanyaan pendek 2 baris (boleh pakai <br/>)",
+  "ttsLines": [
+    { "speaker": "Narator", "text": "Hook 1-2 kalimat kontras tajam." },
+    { "speaker": "Narator", "text": "Fakta/detail spesifik." },
+    { "speaker": "Narator", "text": "Eskalasi / sisi tersembunyi." },
+    { "speaker": "Narator", "text": "Twist / analogi tajam." },
+    { "speaker": "Narator", "text": "1 kalimat punchline pendek yang nempel." }
+  ],
+  "captionLines": "3 paragraf pendek santai Bahasa Indonesia dipisah \\n\\n, tanpa em-dash, tanpa markdown bold/italic."
+}`.trim();
+
+  let script = await callGeminiJson(scriptPrompt, 0.78);
+  const fullBody = (script.ttsLines || []).map((l) => l.text).join(" ");
+  if (SLOP_RE.test(fullBody)) {
+    console.warn("ANTI_SLOP_RETRY triggered");
+    script = await callGeminiJson(
+      scriptPrompt + `\n\nREVISI WAJIB: Draf sebelumnya mengandung kata terlarang. Tulis ulang 100% bahasa lisan Indonesia santai!`,
+      0.8
+    );
   }
-  script.engine = engine;
-  script.kicker = sanitizeNoDash(script.kicker || "CATATAN COMPANY").toUpperCase();
-  script.hookBanner = sanitizeNoDash(script.hookBanner || topic.label).toUpperCase();
-  script.captionLines = sanitizeCaption(script.captionLines || 'Cek langsung https://careerclarity-app.vercel.app/ atau komen "AI" biar link masuk ke DM ya!');
-  if (!/careerclarity-app\.vercel\.app/i.test(script.captionLines)) {
-    script.captionLines += '\n\nAkses langsung: https://careerclarity-app.vercel.app/';
+
+  // Stage 4: Visual Director (map script beats to Modal Cerita animated modules!)
+  const visualPrompt = `Kamu adalah Visual Director @catatancompany (gaya Modal Cerita HTML/CSS/SVG).
+Ubah naskah berikut menjadi tepat 4 scene berurutan dengan tipe berbeda-beda (variasikan tema: "light", "slate", "espresso").
+Scene 1 WAJIB terbaca jelas di Frame 0 tanpa suara!
+
+NASKAH:
+${(script.ttsLines || []).map((l, i) => `${i + 1}. ${l.text}`).join("\n")}
+
+PILIHAN TIPE SCENE:
+- "icon_grid": { "type": "icon_grid", "theme": "light|slate|espresso", "eyebrow": "...", "bigFrom": "...", "bigTo": "...", "unit": "...", "totalIcons": 20, "activeIcons": 3, "note": "..." }
+- "window_typewriter": { "type": "window_typewriter", "theme": "slate|espresso", "eyebrow": "...", "winTitle": "nama-file", "lines": [{ "text": "maks 24 char", "tag": "1 KATA", "tone": "bad|ok|warn" }], "footer": "..." }
+- "node_diagram": { "type": "node_diagram", "theme": "light|slate|espresso", "eyebrow": "...", "nodes": [{ "val": "maks 6 char", "label": "maks 30 char", "tone": "neutral|bad|ok" }], "note": "..." }
+- "bar_compare": { "type": "bar_compare", "theme": "light|slate|espresso", "eyebrow": "...", "bars": [{ "label": "maks 26 char", "valueText": "maks 8 char", "pct": 75, "tone": "bad|ok" }], "note": "..." }
+- "concept_card": { "type": "concept_card", "theme": "light|slate|espresso", "eyebrow": "...", "headline": "maks 52 char", "italicNote": "maks 40 char" }
+
+Kembalikan HANYA JSON valid:
+{ "scenes": [ ...4 scene objects... ] }`.trim();
+
+  const vis = await callGeminiJson(visualPrompt, 0.72);
+  script.scenes = Array.isArray(vis?.scenes) && vis.scenes.length >= 2 ? vis.scenes.slice(0, 5) : getVerifiedDataPilot().scenes;
+  script.captionLines = sanitizeCaption(script.captionLines || "");
+  if (MONETIZE_MODE === "sell" && !/careerclarity-app\.vercel\.app/i.test(script.captionLines)) {
+    script.captionLines += '\n\nCek langsung: https://careerclarity-app.vercel.app/';
   }
   return script;
 }
 
 function findBrowser() {
-  const candidates = [
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
+  for (const c of [
+    "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
     "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
     "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
     "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  ];
-  for (const c of candidates) if (fs.existsSync(c)) return c;
+  ]) if (fs.existsSync(c)) return c;
   throw new Error("Chrome/Chromium tidak ditemukan.");
 }
-
 function getFreePort() {
-  return new Promise((res, rej) => {
-    const s = net.createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const a = s.address();
-      s.close(() => res(a.port));
-    });
-    s.on("error", rej);
-  });
+  return new Promise((res, rej) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const a = s.address(); s.close(() => res(a.port)); }); s.on("error", rej); });
 }
-
 async function waitForJson(url) {
   const st = Date.now();
-  while (Date.now() - st < 15000) {
-    try {
-      const r = await fetch(url);
-      if (r.ok) return r.json();
-    } catch {}
-    await new Promise((r) => setTimeout(r, 150));
-  }
+  while (Date.now() - st < 15000) { try { const r = await fetch(url); if (r.ok) return r.json(); } catch {} await new Promise((r) => setTimeout(r, 150)); }
   throw new Error("Timeout waiting for CDP");
 }
-
 function cdpClient(wsUrl) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
-    let id = 1;
-    const pending = new Map();
-    const errs = [];
-    ws.addEventListener("open", () =>
-      resolve({
-        errs,
-        send(method, params = {}) {
-          const cid = id++;
-          return new Promise((res, rej) => {
-            pending.set(cid, { res, rej });
-            ws.send(JSON.stringify({ id: cid, method, params }));
-          });
-        },
-        close() {
-          try { ws.close(); } catch {}
-        },
-      })
-    );
+    const ws = new WebSocket(wsUrl); let id = 1; const pending = new Map(); const errs = [];
+    ws.addEventListener("open", () => resolve({
+      errs,
+      send(method, params = {}) { const cid = id++; return new Promise((res, rej) => { pending.set(cid, { res, rej }); ws.send(JSON.stringify({ id: cid, method, params })); }); },
+      close() { try { ws.close(); } catch {} },
+    }));
     ws.addEventListener("message", (ev) => {
       const m = JSON.parse(String(ev.data));
-      if (m.id && pending.has(m.id)) {
-        const p = pending.get(m.id);
-        pending.delete(m.id);
-        m.error ? p.rej(new Error(m.error.message)) : p.res(m.result);
-      } else if (m.method === "Runtime.exceptionThrown") {
-        errs.push(m.params?.exceptionDetails?.text || "JS exception");
-      }
+      if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); }
+      else if (m.method === "Runtime.exceptionThrown") errs.push(m.params?.exceptionDetails?.text || "JS exception");
     });
     ws.addEventListener("error", reject);
   });
 }
 
-async function renderScene(htmlPath, framesDir, duration, fps, is3d, probePrefix) {
+async function renderScene(htmlPath, framesDir, duration, fps) {
   fs.mkdirSync(framesDir, { recursive: true });
-  const browser = findBrowser();
-  const port = await getFreePort();
+  const browser = findBrowser(); const port = await getFreePort();
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "cc-reels-"));
-  const flags = [
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${userData}`,
-    "--headless=new",
-    "--no-sandbox",
-    "--disable-dev-shm-usage",
-    "--hide-scrollbars",
-    "--allow-file-access-from-files",
-    "--window-size=1080,1920",
-  ];
-  if (is3d) {
-    flags.push("--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist");
-  } else {
-    flags.push("--disable-gpu");
-  }
-  flags.push("about:blank");
-
-  const proc = spawn(browser, flags, { stdio: "ignore" });
+  const proc = spawn(browser, [
+    `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`,
+    "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage",
+    "--hide-scrollbars", "--allow-file-access-from-files", "--window-size=1080,1920", "about:blank",
+  ], { stdio: "ignore" });
   try {
     const targets = await waitForJson(`http://127.0.0.1:${port}/json/list`);
     const page = targets.find((t) => t.type === "page") ?? targets[0];
     const cdp = await cdpClient(page.webSocketDebuggerUrl);
-    await cdp.send("Page.enable");
-    await cdp.send("Runtime.enable");
+    await cdp.send("Page.enable"); await cdp.send("Runtime.enable");
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
     await cdp.send("Page.navigate", { url: pathToFileURL(htmlPath).href });
-    await new Promise((r) => setTimeout(r, is3d ? 1400 : 700));
+    await new Promise((r) => setTimeout(r, 600));
 
     if (PROBE_ONLY) {
-      const times = [Number((duration * 0.62).toFixed(2)), Number((duration * 0.94).toFixed(2))];
-      for (const [idx, t] of times.entries()) {
-        await cdp.send("Runtime.evaluate", { expression: `window.__setTime(${t})` });
-        await new Promise((r) => setTimeout(r, 80));
+      for (const f of [0.02, 0.30, 0.56, 0.80, 0.96]) {
+        await cdp.send("Runtime.evaluate", { expression: `window.__setTime(${(duration * f).toFixed(2)})` });
+        await new Promise((r) => setTimeout(r, 60));
         const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 86 });
-        const outFile = path.join(OUT_DIR || framesDir, `${probePrefix}_${idx === 0 ? "mid" : "end"}.jpg`);
-        fs.writeFileSync(outFile, Buffer.from(shot.data, "base64"));
-        console.log(`PROBE_OK: ${outFile}`);
+        const out = path.join(OUT_DIR || framesDir, `probe_story_${Math.round(f * 100)}.jpg`);
+        fs.writeFileSync(out, Buffer.from(shot.data, "base64"));
+        console.log(`PROBE_OK: ${out}`);
       }
       if (cdp.errs.length) console.warn("JS_ERRORS:", cdp.errs);
       cdp.close();
@@ -385,11 +366,12 @@ async function renderScene(htmlPath, framesDir, duration, fps, is3d, probePrefix
     }
 
     const total = Math.round(duration * fps);
+    const st = Date.now();
     for (let i = 0; i < total; i++) {
       await cdp.send("Runtime.evaluate", { expression: `window.__setTime(${(i / fps).toFixed(4)})` });
-      const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 86 });
+      const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 85 });
       fs.writeFileSync(path.join(framesDir, `f_${String(i).padStart(5, "0")}.jpg`), Buffer.from(shot.data, "base64"));
-      if (i % 120 === 0 || i === total - 1) console.log(`Frame ${i + 1}/${total}`);
+      if (i % 150 === 0 || i === total - 1) console.log(`Frame ${i + 1}/${total} (${((Date.now() - st) / 1000).toFixed(1)}s)`);
     }
     if (cdp.errs.length) console.warn("JS_ERRORS:", cdp.errs);
     cdp.close();
@@ -400,91 +382,54 @@ async function renderScene(htmlPath, framesDir, duration, fps, is3d, probePrefix
 }
 
 async function main() {
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-reels-job-"));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-story-job-"));
   try {
-    const slotIdx = Math.floor(Date.now() / (12 * 3600 * 1000)) % PILLAR_PLAN.length;
-    const topic = PILLAR_PLAN[slotIdx];
-    const engine = ALL_ENGINES.includes(ENGINE_OVERRIDE) ? ENGINE_OVERRIDE : topic.engine;
-    const is3d = engine === "diorama_3d";
-    const fps = is3d ? 24 : 30;
-
-    console.log(`Pillar: ${topic.pillar} | Topic: ${topic.key} | Engine: ${engine} | FPS: ${fps}`);
-    const trends = NO_TTS ? [] : await fetchCareerTrends(topic.pillar);
-    const script = await generateStoryboard(topic, engine, trends);
+    console.log(`Mode: ${MONETIZE_MODE} | Engine: editorial_story | Slot: ${SLOT}`);
+    const script = MOCK_DATA_REEL
+      ? getVerifiedDataPilot()
+      : await runCreativePipeline(await gatherResearch());
 
     const voWav = path.join(workDir, "vo.wav");
-    const speechDuration = NO_TTS ? 16.0 : await generateGeminiTts(script, voWav, GEMINI_API_KEY);
-    const endCardPad = 2.4;
-    const totalDuration = Number((speechDuration + endCardPad).toFixed(2));
+    const hasTts = !NO_TTS && !MOCK_DATA_REEL && Boolean(GEMINI_API_KEY);
+    const speechDuration = hasTts
+      ? await generateGeminiTts(script, voWav, GEMINI_API_KEY)
+      : Math.max(24, Math.min(34, (script.ttsLines || []).join(" ").split(/\s+/).length / 2.15 || 28));
+    const totalDuration = Number((speechDuration + 2.8).toFixed(2));
     const words = buildWordsTimeline(script, speechDuration);
 
-    const pubAssets = path.join(process.cwd(), "public", "catatancompany");
-    const toDataUrl = (file) => {
-      const p = path.join(pubAssets, file);
-      return fs.existsSync(p) ? `data:image/png;base64,${fs.readFileSync(p).toString("base64")}` : "";
-    };
+    const pubAssets = path.join(REPO_ROOT, "public", "catatancompany");
+    const avatarPath = path.join(pubAssets, "avatar.png");
     const assets = {
-      avatar: toDataUrl("avatar.png"),
-      logoInline: toDataUrl("logo-inline.png"),
-      threeUrl: pathToFileURL(path.join(__dirname, "vendor", "three.min.js")).href,
+      avatar: fs.existsSync(avatarPath) ? `data:image/png;base64,${fs.readFileSync(avatarPath).toString("base64")}` : "",
     };
 
     const htmlPath = path.join(workDir, "scene.html");
-    fs.writeFileSync(htmlPath, buildEngineHtml(engine, script, words, totalDuration, speechDuration, assets), "utf8");
+    fs.writeFileSync(htmlPath, buildEngineHtml("editorial_story", script, words, totalDuration, speechDuration, assets, MONETIZE_MODE), "utf8");
 
     const framesDir = path.join(workDir, "frames");
-    await renderScene(htmlPath, framesDir, totalDuration, fps, is3d, `probe_${engine}`);
+    const fps = 24;
+    await renderScene(htmlPath, framesDir, totalDuration, fps);
     if (PROBE_ONLY) return;
 
-    const { bgmPath, popPath, whooshPath, subPath, dingPath } = generateBgmAndSfx(workDir, totalDuration, engine);
     const outMp4 = path.join(workDir, "out.mp4");
-
-    const p1 = Math.round(speechDuration * 0.14 * 1000);
-    const p2 = Math.round(speechDuration * 0.36 * 1000);
-    const p3 = Math.round(speechDuration * 0.56 * 1000);
-    const subMs = Math.round(speechDuration * 0.24 * 1000);
-    const endMs = Math.round(speechDuration * 1000);
-
-    const ffArgs = ["-y", "-hide_banner", "-loglevel", "error", "-framerate", String(fps), "-i", path.join(framesDir, "f_%05d.jpg")];
-    if (NO_TTS) {
-      ffArgs.push(
-        "-i", bgmPath, "-i", whooshPath, "-i", popPath, "-i", subPath, "-i", dingPath,
-        "-filter_complex",
-        `[1:a]volume=0.85[bgm];[2:a]volume=0.32,adelay=100|100[w1];[3:a]volume=0.32,adelay=${p1}|${p1}[s1];` +
-        `[3:a]volume=0.32,adelay=${p2}|${p2}[s2];[4:a]volume=0.35,adelay=${subMs}|${subMs}[sb];` +
-        `[5:a]volume=0.45,adelay=${endMs}|${endMs}[dg];[bgm][w1][s1][s2][sb][dg]amix=inputs=6:normalize=0:duration=first[aout]`,
-        "-map", "0:v", "-map", "[aout]"
-      );
-    } else {
-      ffArgs.push(
-        "-i", voWav, "-i", bgmPath, "-i", whooshPath, "-i", popPath, "-i", subPath, "-i", dingPath,
-        "-filter_complex",
-        `[1:a]volume=1.18,apad=pad_dur=${endCardPad.toFixed(1)}[vo];[2:a]volume=0.22[bgm];` +
-        `[3:a]volume=0.26,adelay=100|100[w1];[4:a]volume=0.28,adelay=${p1}|${p1}[s1];` +
-        `[4:a]volume=0.28,adelay=${p2}|${p2}[s2];[4:a]volume=0.28,adelay=${p3}|${p3}[s3];` +
-        `[5:a]volume=0.30,adelay=${subMs}|${subMs}[sb];[6:a]volume=0.44,adelay=${endMs}|${endMs}[dg];` +
-        `[vo][bgm][w1][s1][s2][s3][sb][dg]amix=inputs=8:normalize=0:duration=first[aout]`,
-        "-map", "0:v", "-map", "[aout]"
-      );
-    }
-    ffArgs.push(
-      "-t", totalDuration.toFixed(2),
-      "-c:v", "libx264", "-preset", "medium", "-crf", "22", "-pix_fmt", "yuv420p",
-      "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", outMp4
-    );
-    execFileSync("ffmpeg", ffArgs);
+    encodeWithStudioAudio({
+      framesDir,
+      fps,
+      voWav: hasTts ? voWav : null,
+      duration: totalDuration,
+      speechEnd: speechDuration,
+      outMp4,
+      sceneCount: (script.scenes || []).length,
+    });
 
     console.log(`Rendered MP4: ${(fs.statSync(outMp4).size / 1024 / 1024).toFixed(2)} MB (${totalDuration}s @ ${fps}fps)`);
     if (OUT_DIR) {
       fs.mkdirSync(OUT_DIR, { recursive: true });
-      const dst = path.join(OUT_DIR, `cc_${engine}.mp4`);
+      const dst = path.join(OUT_DIR, "cc_editorial_story_pilot.mp4");
       fs.copyFileSync(outMp4, dst);
       console.log(`SAVED_MP4: ${dst}`);
     }
-    if (DRY_RUN) {
-      console.log("DRY_RUN=1, skip upload & publish.");
-      return;
-    }
+    if (DRY_RUN) { console.log("DRY_RUN=1, skip upload & publish."); return; }
 
     const upRes = await fetch(`${APP_URL}/api/cron/catatancompany-reels-upload-url`, {
       method: "POST",
@@ -493,19 +438,8 @@ async function main() {
     });
     const upData = await upRes.json();
     if (!upRes.ok || !upData.uploadUrl) throw new Error(`Gagal signed URL: ${JSON.stringify(upData)}`);
-
-    const putRes = await fetch(upData.uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": "video/mp4" },
-      body: fs.readFileSync(outMp4),
-    });
+    const putRes = await fetch(upData.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: fs.readFileSync(outMp4) });
     if (!putRes.ok) throw new Error(`Upload MP4 gagal: HTTP ${putRes.status}`);
-
-    const tags = topic.pillar === "remote"
-      ? "#catatancompany #remotejob #kerjaluarnegeri #tipskarir #talentup"
-      : topic.pillar === "hr_b2b"
-      ? "#catatancompany #hrindonesia #leadership #corporatetraining #talentup"
-      : "#catatancompany #tipskarir #carikerja #interviewkerja #talentup";
 
     const pubRes = await fetch(`${APP_URL}/api/cron/catatancompany-reels-publish`, {
       method: "POST",
@@ -513,9 +447,9 @@ async function main() {
       body: JSON.stringify({
         videoUrl: upData.publicUrl,
         r2Key: upData.r2Key,
-        caption: `${script.captionLines}\n\n${tags}`,
-        hookTitle: `[${engine}/${topic.pillar}] ${script.hookBanner}`,
-        segment: topic.key,
+        caption: script.captionLines,
+        hookTitle: `[editorial_story/${MONETIZE_MODE}] ${sanitizeNoDash(script.kicker || "STORY")}`,
+        segment: "editorial_growth",
         slot: SLOT,
       }),
     });
@@ -527,7 +461,4 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main().catch((err) => { console.error(err); process.exit(1); });

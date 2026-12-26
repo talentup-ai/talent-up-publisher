@@ -1,22 +1,20 @@
 name: Catatan Company IG Reels Auto-Publish
 
 on:
-  # Sementara di-pause (26 Des 2026) sambil upgrade visual ke aset ilustrasi 2.5D + acting voiceover v4.
-  # Aktifkan kembali schedule setelah pilot baru disetujui.
-  # schedule:
-  #   - cron: "0 5 * * *"
-  #   - cron: "0 12 * * *"
+  schedule:
+    # 3x/minggu (Senin, Rabu, Jumat 19:00 WIB = 12:00 UTC) — Fase GROW (0% jualan)
+    - cron: "0 12 * * 1,3,5"
   workflow_dispatch:
     inputs:
-      engine:
-        description: "Engine override (auto / diorama_3d / dual_card_psych / office_padlock / dark_spotlight / editorial_cutaway)"
+      monetize_mode:
+        description: "grow (0% jualan, fokus followers) atau sell (aktifkan Komen AI)"
         required: false
-        default: "auto"
+        default: "grow"
 
 jobs:
   render-and-publish-reels:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -34,9 +32,7 @@ jobs:
       - name: Determine WIB slot
         id: slot
         run: |
-          if [ "${{ github.event.schedule }}" = "0 5 * * *" ]; then
-            echo "label=12:00" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event.schedule }}" = "0 12 * * *" ]; then
+          if [ "${{ github.event.schedule }}" = "0 12 * * 1,3,5" ]; then
             echo "label=19:00" >> $GITHUB_OUTPUT
           else
             echo "label=manual" >> $GITHUB_OUTPUT
@@ -48,5 +44,5 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           REELS_SLOT: ${{ steps.slot.outputs.label }}
-          PREVIEW_ENGINE: ${{ github.event.inputs.engine || '' }}
+          MONETIZE_MODE: ${{ github.event.inputs.monetize_mode || 'grow' }}
         run: node scripts/reels-worker/run-reels.mjs

@@ -1113,6 +1113,46 @@ export async function runCatatanCompanyPost(options?: {
   }
 }
 
+export function computeMedian(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? Number(((sorted[mid - 1] + sorted[mid]) / 2).toFixed(1))
+    : sorted[mid];
+}
+
+export function evaluateGrowthSignal(maturePosts: Array<{ id: string; views: number; created_at: string }>): {
+  medianViews: number;
+  hitThreshold: number;
+  hitIds: Set<string>;
+  streakActive: boolean;
+  ideaSwitchWarning: boolean;
+  warmupPhase: boolean;
+  signalNote: string;
+} {
+  const ordered = [...maturePosts].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+  const medianViews = computeMedian(ordered.slice(0, 20).map((p) => p.views));
+  const hitThreshold = Math.max(50, Math.round(medianViews * 3));
+  const hitIds = new Set(ordered.filter((p) => p.views >= hitThreshold).map((p) => p.id));
+  const streakActive = ordered.slice(0, 5).some((p) => hitIds.has(p.id));
+  const warmupPhase = ordered.length < 10;
+  const ideaSwitchWarning = ordered.length >= 20 && hitIds.size === 0;
+
+  let signalNote = "";
+  if (streakActive) {
+    signalNote = `STREAK AKTIF (hit >= ${hitThreshold} views, 3x median ${medianViews}). Ulangi resep/format pemenang dengan twist baru untuk 5 post berikutnya!`;
+  } else if (ideaSwitchWarning) {
+    signalNote = `SINYAL GANTI IDE: ${ordered.length} post matang belum tembus 1 hit (>= 3x median ${medianViews}). Ganti ide/sudut cerita, bukan jam posting.`;
+  } else if (warmupPhase) {
+    signalNote = `Masa pemanasan (${ordered.length}/10 post matang). Terus uji format paten sebelum menilai ide.`;
+  }
+
+  return { medianViews, hitThreshold, hitIds, streakActive, ideaSwitchWarning, warmupPhase, signalNote };
+}
+
 export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod = "daily") {
   const sb = getSupabaseAdmin();
   const config = await getCatatanAutoConfig();
@@ -1253,14 +1293,18 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
     });
   }
 
-  // 2. Filter post matang (umur >= 6 jam) untuk KPI, ranking winner, & deteksi shadowban
+  // 2. Filter post matang (umur >= 6 jam) untuk KPI, ranking winner, 3x median hit & deteksi shadowban
   const maturePosts = syncedPosts.filter((p) => p.ageHours >= 6);
   const evalPool = maturePosts.length > 0 ? maturePosts : syncedPosts;
 
+  const growthSignal = evaluateGrowthSignal(maturePosts);
   const ranked = [...evalPool].sort((a, b) => b.engagement_score - a.engagement_score);
   const winnerCount =
     maturePosts.length >= 3 ? Math.max(1, Math.ceil(maturePosts.length * 0.25)) : 0;
-  const winnerIds = new Set(ranked.slice(0, winnerCount).map((p) => p.id));
+  const winnerIds = new Set([
+    ...growthSignal.hitIds,
+    ...(growthSignal.hitIds.size === 0 ? ranked.slice(0, winnerCount).map((p) => p.id) : []),
+  ]);
 
   for (const p of syncedPosts) {
     if (p.ageHours >= 6) {
@@ -1402,6 +1446,10 @@ Kembalikan HANYA JSON valid:
     }
   }
 
+  const finalReportSummary = growthSignal.signalNote
+    ? `${reportSummary}\n\n[Growth Signal] ${growthSignal.signalNote}`
+    : reportSummary;
+
   await sb.from("threads_auto_evaluations").insert({
     period_type: periodType,
     period_date: periodDate,
@@ -1424,7 +1472,7 @@ Kembalikan HANYA JSON valid:
       preview: Array.from(w.root_text).slice(0, 140).join(""),
     })),
     winning_patterns_json: winningPatterns,
-    report_summary: reportSummary,
+    report_summary: finalReportSummary,
   });
 
   await sb
@@ -1434,6 +1482,7 @@ Kembalikan HANYA JSON valid:
       kpi_level: kpiLevel,
       winning_patterns_json: winningPatterns,
       avoid_patterns_json: avoidPatterns,
+      strategy_notes: growthSignal.signalNote || config.strategy_notes,
       last_followers_count: followersCount ?? config.last_followers_count,
       last_evaluated_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
