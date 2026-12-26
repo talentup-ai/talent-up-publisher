@@ -159,7 +159,67 @@ const HOOK_PATTERNS = [
   "Kontras Ekspektasi vs Fakta",
   "Checklist Cepat",
   "Cerita Singkat 1 Situasi",
+  "Salmon Effect (Kontra-Arus)",
+  "Curiosity Trigger (Underrated/Overrated)",
 ];
+
+/**
+ * Pisahkan URL apa pun dari root post (messages[0]) ke self-reply (messages[1])
+ * agar algoritma Threads tidak menahan jangkauan organik (riset HeVGYmh_hfU & Num-GMBcrtg).
+ */
+export function enforceReplyOnlyLinks(messages: string[]): string[] {
+  if (messages.length === 0) return messages;
+  const root = messages[0];
+  if (!/https?:\/\//i.test(root)) return messages;
+
+  const lines = root.split("\n");
+  const movedLines = lines.map((line) => line.trim()).filter((line) => /https?:\/\//i.test(line));
+  const cleanedRoot = lines
+    .filter((line) => !/https?:\/\//i.test(line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  if (cleanedRoot.length === 0) return messages;
+
+  const rest = messages.slice(1);
+  const movedBlock = movedLines.join("\n");
+  if (rest.length === 0) {
+    return [cleanedRoot, movedBlock];
+  }
+  const mergedFirstReply = [movedBlock, rest[0]].filter(Boolean).join("\n\n");
+  return [cleanedRoot, mergedFirstReply, ...rest.slice(1)];
+}
+
+/**
+ * Gabungkan sinyal pertumbuhan & pertanyaan audiens otomatis TANPA menimpa catatan manual pemilik!
+ */
+export function mergeStrategyNotes(
+  existingRaw: string | null | undefined,
+  updates: { growthNote?: string | null; audienceQuestions?: string[] | null }
+): string {
+  const base = String(existingRaw || "")
+    .split(/\n{2,}\[AUTO (?:GROWTH SIGNAL|AUDIENCE QUESTIONS)\]/)[0]
+    .trim();
+
+  const existingAudienceBlock = String(existingRaw || "").match(
+    /\[AUTO AUDIENCE QUESTIONS\]\n([\s\S]*?)(?:\n{2,}\[AUTO |$)/
+  )?.[1]?.trim();
+
+  const parts: string[] = [];
+  if (base) parts.push(base);
+  if (updates.growthNote?.trim()) {
+    parts.push(`[AUTO GROWTH SIGNAL]\n${updates.growthNote.trim()}`);
+  }
+  const audText =
+    updates.audienceQuestions && updates.audienceQuestions.length > 0
+      ? updates.audienceQuestions.map((q) => `- ${q}`).join("\n")
+      : existingAudienceBlock;
+  if (audText) {
+    parts.push(`[AUTO AUDIENCE QUESTIONS]\n${audText}`);
+  }
+  return parts.join("\n\n").slice(0, 1800);
+}
 
 function safeUnicode(input: string): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -359,17 +419,30 @@ export function computeCatatanRotation(
   };
 }
 
+const JOB_TEASER_HOOKS: Array<(work: string, industry: string) => string> = [
+  (w, ind) => `1 loker ${w} di industri ${ind} ini underrated dan masih nerima pelamar Indonesia.`,
+  (w, ind) => `Jarang banget posisi ${w} di industri ${ind} buka aktif minggu ini.`,
+  (w, ind) => `Kalau lagi ngincar kerja ${w} di ${ind}, ada 1 lowongan valid yang layak dicek besok.`,
+  (w, ind) => `Bukan loker abal-abal: 1 posisi ${w} di industri ${ind} baru lolos verifikasi aktif hari ini.`,
+  (w, ind) => `Satu peluang ${w} di industri ${ind} masih sepi dibahas, padahal pintunya terbuka buat Indonesia.`,
+];
+
 export function buildJobTeaserMessages(
-  job: Pick<JobQueueRow, "work_mode" | "industry" | "seniority">
+  job: Pick<JobQueueRow, "work_mode" | "industry" | "seniority"> & { id?: string }
 ): { topicTag: string; messages: string[] } {
   const workLabel =
     job.work_mode === "remote" ? "remote" : job.work_mode === "hybrid" ? "hybrid" : "onsite";
   const seniorityLabel = (job.seniority || "entry-level sampai berpengalaman").toLowerCase();
+  const seedStr = `${job.id || ""}|${job.industry}|${new Date().toISOString().slice(0, 10)}`;
+  let hash = 0;
+  for (let i = 0; i < seedStr.length; i++) hash = (hash * 31 + seedStr.charCodeAt(i)) >>> 0;
+  const hook = JOB_TEASER_HOOKS[hash % JOB_TEASER_HOOKS.length](workLabel, job.industry);
+
   const text = sanitizePostText(
     [
-      `Ada 1 loker ${workLabel} di industri ${job.industry} yang lagi aktif dan masih buka minggu ini.`,
-      `Posisinya cocok buat level ${seniorityLabel}, dan bukan loker berbayar atau abal-abal.`,
-      `Detail lengkap plus cara daftarnya bakal tayang besok jam 17:30 WIB.`,
+      hook,
+      `Level yang dicari: ${seniorityLabel}. Sudah lolos cek aktif dan bukan lowongan berbayar.`,
+      `Detail plus link resminya tayang besok jam 17:30 WIB.`,
       `Lagi lebih butuh info loker remote atau onsite di kota kalian sekarang?`,
     ].join("\n\n"),
     470
@@ -398,10 +471,11 @@ export function buildJobDropMessages(
   const workLabel =
     job.work_mode === "remote" ? "remote" : job.work_mode === "hybrid" ? "hybrid" : "onsite";
   const header = opts?.replacedPrimary
-    ? `Update singkat: loker kemarin baru tutup saat dicek ulang, jadi langsung diganti loker aktif lain di industri ${job.industry}.`
+    ? `Loker kemarin keburu tutup saat dicek ulang, jadi langsung diganti loker aktif lain di industri ${job.industry}.`
     : `Info loker ${workLabel} di industri ${job.industry} yang kemarin disebut sudah siap.`;
 
-  const detailLines = [
+  // Root post 100% BEBAS URL agar algoritma Threads tidak menahan jangkauan!
+  const rootDetailLines = [
     `Posisi: ${job.title}`,
     `Perusahaan: ${job.company}`,
     `Lokasi: ${job.location} (${workLabel})`,
@@ -410,25 +484,23 @@ export function buildJobDropMessages(
           `Email lamaran: ${job.apply_email || ""}`,
           `Subjek email: ${job.email_subject || `Lamaran - ${job.title}`}`,
         ]
-      : [`Link apply resmi: ${job.apply_url || ""}`]),
+      : [`Link apply resmi aku taruh di balasan tepat di bawah post ini.`]),
   ].join("\n");
 
-  const closing =
-    "Kalau mau rapihin CV atau simulasi interview dulu sebelum kirim, cek Career Coach AI di https://careerclarity-app.vercel.app/";
-
-  const fullText = [header, detailLines, closing].join("\n\n");
-  if (Array.from(sanitizePostText(fullText, 1200)).length <= 475) {
-    return {
-      topicTag: "Info Loker",
-      messages: [sanitizePostText(fullText, 480)],
-    };
+  const replyParts: string[] = [];
+  if (job.apply_method !== "email" && job.apply_url) {
+    replyParts.push(`Link apply resmi:\n${job.apply_url}`);
   }
+  replyParts.push(
+    "Kalau mau rapihin CV atau simulasi interview dulu sebelum kirim, cek Career Coach AI di https://careerclarity-app.vercel.app/"
+  );
+
   return {
     topicTag: "Info Loker",
-    messages: [
-      sanitizePostText([header, detailLines].join("\n\n"), 480),
-      sanitizePostText(closing, 480),
-    ],
+    messages: enforceReplyOnlyLinks([
+      sanitizePostText([header, rootDetailLines].join("\n\n"), 480),
+      sanitizePostText(replyParts.join("\n\n"), 480),
+    ]),
   };
 }
 
@@ -481,7 +553,7 @@ MODE EKSPERIMEN: ${contentMode === "exploit_80" ? "EXPLOIT 80% — tiru gaya & p
 PILAR KONTEN: ${pillar}
 TOPIK TERPILIH (BANK TOPIK 40): ${selectedTopic.topic}
 ARAHAN PILAR: ${PILLAR_BRIEFS[pillar]}
-MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL HALUS — beri insight bernilai dulu, lalu di kalimat terakhir ajak santai. Jika menyebut produk Career Coach AI, WAJIB tulis link langsung https://careerclarity-app.vercel.app/ (JANGAN cuma sebut "CareerCoach AI" saja agar pembaca tidak masuk ke produk lain). Untuk komunitas/program training tim boleh arahkan ke link bio (${config.bio_url}). JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang memancing obrolan warga Threads."}
+MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL PASTOR (Problem -> Amplify -> Story/Solution -> Transformation -> Offer ringan -> Response) — TULIS messages[0] 100% BEBAS LINK! Lalu taruh ajakan santai + link langsung https://careerclarity-app.vercel.app/ (atau link bio ${config.bio_url} untuk komunitas/training tim) KHUSUS di messages[1] (self-reply pertama). JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang memancing obrolan warga Threads."}
 
 POLA PEMENANG SAAT INI:
 ${config.winning_patterns_json.length > 0 ? config.winning_patterns_json.map((w) => `- ${w}`).join("\n") : "- Belum ada data pemenang, pakai pola tajam yang alami."}
@@ -502,26 +574,29 @@ ATURAN GAYA & FORMAT WAJIB (SANGAT PENTING):
 1. Bahasa Indonesia ngobrol sehari-hari yang tajam, lugas, seperti orang dalam HR/dunia kerja (pakai "kamu", "kita", "nggak"/"ga", "udah", "dapet", "jobseeker", "apply").
 2. SUDUT SOLUSI & FAKTA NYATA: utamakan sudut solusi bagi pembaca yang mencari jalan keluar (bukan cuma menakut-nakuti masalah). DILARANG mengarang angka statistik, persentase, atau testimoni palsu.
 3. FORMAT SCANNABLE THREADS: WAJIB pecah teks jadi 3-4 paragraf pendek (1-2 kalimat per paragraf) yang dipisah baris kosong (\\n\\n). DILARANG menulis 1 blok paragraf panjang.
-4. HOOK TAJAM (ANTI-TEMPLATE): DILARANG membuka kalimat dengan "Sering heran...", "Pernah merasa...", "Pernah nggak...", "Banyak orang...", atau "Tahukah kamu...". Langsung masuk ke pernyataan tegas, peringatan, kontras tajam, atau situasi spesifik kantor.
-5. ANGKA & AKURASI HR: Tulis angka pakai digit natural (contoh: "10 MB", "2 MB", "2 minggu", "3 detik", BUKAN "sepuluh megabyte"). Pastikan fakta HR realistis (jangan klaim lebay yang gampang dibantah praktisi HR seperti "ATS pusing").
-6. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
-7. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
-8. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y").
-9. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
-10. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
-11. Panjang setiap pesan di array "messages" maksimal 460 karakter.
+4. ATURAN HOOK 0,4 DETIK (ANTI-TEMPLATE): Baris PERTAMA sebelum \\n\\n WAJIB pendek tajam (maks 10-14 kata) dan langsung memicu rasa penasaran atau kontra-arus sehat (Salmon Effect, contoh pemicu: "underrated", "overrated", atau pernyataan berani yang realistis). DILARANG membuka dengan "Sering heran...", "Pernah merasa...", "Pernah nggak...", "Banyak orang...", "Tahukah kamu...", atau listicle basi ("3 tips...", "3 rekomendasi...", "5 cara...", "5 kesalahan...").
+5. LINK HANYA DI REPLY: Post pertama (messages[0]) WAJIB 100% bebas URL agar jangkauan Threads maksimal.
+6. ANGKA & AKURASI HR: Tulis angka pakai digit natural (contoh: "10 MB", "2 MB", "2 minggu", "3 detik", BUKAN "sepuluh megabyte"). Pastikan fakta HR realistis (jangan klaim lebay yang gampang dibantah praktisi HR seperti "ATS pusing").
+7. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
+8. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
+9. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y").
+10. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
+11. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
+12. Panjang setiap pesan di array "messages" maksimal 460 karakter.
 
 Kembalikan HANYA JSON valid dengan format:
 {
+  "postGoal": "viral" | "engagement" | "lead",
   "hookPattern": "salah satu dari: ${HOOK_PATTERNS.join(" | ")}",
   "topicTag": "1 topik/community Threads Bahasa Indonesia yang relevan (2-3 kata, TANPA tanda titik atau &, maks 30 karakter, contoh: ${PILLAR_DEFAULT_TOPIC_TAGS[pillar].join(" / ")})",
   "hypothesis": "1 kalimat hipotesis singkat apa yang diuji/ditiru (maks 110 karakter)",
   "postFormat": "single" | "chain",
-  "messages": ["pesan 1 (hook tajam)", "opsional pesan 2", "opsional pesan 3"]
+  "messages": ["pesan 1 (hook tajam bebas link)", "opsional pesan 2 (isi / self-reply link jika soft_sell)"]
 }
 `.trim();
 
   const parsed = await callGeminiJson<{
+    postGoal?: string;
     hookPattern?: string;
     topicTag?: string;
     hypothesis?: string;
@@ -529,14 +604,16 @@ Kembalikan HANYA JSON valid dengan format:
     messages?: string[];
   }>(prompt);
 
-  const messages = (parsed.messages ?? [])
+  const rawMessages = (parsed.messages ?? [])
     .map((m) => sanitizePostText(String(m || ""), 475))
     .filter(Boolean)
     .slice(0, 4);
 
-  if (messages.length === 0) {
+  if (rawMessages.length === 0) {
     throw new Error("Gemini tidak mengembalikan teks post yang valid.");
   }
+
+  const messages = enforceReplyOnlyLinks(rawMessages);
 
   const fallbackTags = PILLAR_DEFAULT_TOPIC_TAGS[pillar];
   const rawTopicTag = (parsed.topicTag || fallbackTags[todayCount % fallbackTags.length] || "Karir")
@@ -1073,6 +1150,15 @@ export async function runCatatanCompanyPost(options?: {
       }
     }
 
+    // Quick non-blocking auto-reply (maks 3 komentar baru < 48 jam) agar post pagi/siang cepat dapat interaksi!
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        await runQuickCommentReplies(3);
+      } catch {
+        // Non-blocking
+      }
+    }
+
     return {
       ok: true,
       skipped: false,
@@ -1111,6 +1197,54 @@ export async function runCatatanCompanyPost(options?: {
     }
     throw err;
   }
+}
+
+async function runQuickCommentReplies(maxReplies = 3): Promise<number> {
+  const sb = getSupabaseAdmin();
+  const sinceIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const { data: rows } = await sb
+    .from("threads_auto_posts")
+    .select("id, root_thread_id, root_text")
+    .eq("status", "published")
+    .gte("created_at", sinceIso)
+    .order("created_at", { ascending: false })
+    .limit(4);
+
+  const candidates: Array<{ commentId: string; username: string; text: string; postText: string }> = [];
+  for (const row of rows ?? []) {
+    if (candidates.length >= maxReplies || !row.root_thread_id) continue;
+    const replies = await fetchThreadsReplies(String(row.root_thread_id), "threads_catatancompany");
+    for (const rep of replies) {
+      if (rep.isOwnedByMe || SENSITIVE_COMMENT_REGEX.test(rep.text)) continue;
+      const subReplies = await fetchThreadsReplies(rep.id, "threads_catatancompany");
+      if (subReplies.some((sr) => sr.isOwnedByMe)) continue;
+      candidates.push({
+        commentId: rep.id,
+        username: rep.username,
+        text: rep.text.slice(0, 220),
+        postText: String(row.root_text || "").slice(0, 140),
+      });
+      if (candidates.length >= maxReplies) break;
+    }
+  }
+  if (candidates.length === 0) return 0;
+
+  const replyPrompt = `Balas singkat dan chill (1 kalimat maks 140 karakter, santai Bahasa Indonesia, boleh 1 emoji relevan, tanpa em-dash/harga/link/markdown):\n${candidates.map((c, i) => `${i + 1}. [id:${c.commentId}] @${c.username}: "${c.text}"`).join("\n")}\nJSON valid saja: { "replies": [{ "commentId": "...", "text": "..." }] }`;
+  const generated = await callGeminiJson<{ replies?: Array<{ commentId?: string; text?: string }> }>(replyPrompt);
+  const validIds = new Set(candidates.map((c) => c.commentId));
+  let sent = 0;
+  for (const item of (generated.replies ?? []).slice(0, maxReplies)) {
+    const cid = String(item.commentId || "").trim();
+    const txt = safeUnicode(String(item.text || "")).replace(/\u2014|\u2013/g, ",").replace(/\*\*([^*]+)\*\*/g, "$1").trim().slice(0, 180);
+    if (!cid || !validIds.has(cid) || !txt) continue;
+    try {
+      await replyToThreadsComment(cid, txt, "threads_catatancompany");
+      sent += 1;
+    } catch {
+      // Lanjut
+    }
+  }
+  return sent;
 }
 
 export function computeMedian(values: number[]): number {
@@ -1254,8 +1388,10 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
       }
     }
 
+    // Bobot komunitas: replies & quotes lebih tinggi + rasio diskusi per 1K views (HeVGYmh_hfU & Num-GMBcrtg)
+    const convBonus = views >= 100 ? ((repliesCount + quotes) / views) * 500 : 0;
     const score = Number(
-      (likes * 2 + repliesCount * 4 + reposts * 3 + quotes * 4 + views * 0.05).toFixed(2)
+      (likes * 2 + repliesCount * 5 + reposts * 3 + quotes * 5 + views * 0.04 + convBonus).toFixed(2)
     );
     const createdAtStr = String(row.created_at ?? new Date().toISOString());
     const ageHours = (Date.now() - new Date(createdAtStr).getTime()) / (1000 * 60 * 60);
@@ -1293,8 +1429,8 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
     });
   }
 
-  // 2. Filter post matang (umur >= 6 jam) untuk KPI, ranking winner, 3x median hit & deteksi shadowban
-  const maturePosts = syncedPosts.filter((p) => p.ageHours >= 6);
+  // 2. Filter post matang (umur >= 24 jam — riset HeVGYmh_hfU: post bisa meledak 67x setelah 24 jam!)
+  const maturePosts = syncedPosts.filter((p) => p.ageHours >= 24);
   const evalPool = maturePosts.length > 0 ? maturePosts : syncedPosts;
 
   const growthSignal = evaluateGrowthSignal(maturePosts);
@@ -1307,7 +1443,7 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
   ]);
 
   for (const p of syncedPosts) {
-    if (p.ageHours >= 6) {
+    if (p.ageHours >= 24) {
       await sb
         .from("threads_auto_posts")
         .update({ is_winner: winnerIds.has(p.id) })
@@ -1355,26 +1491,27 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
         )
       : 0;
 
-  // 3. Tangga KPI: naik 10% otomatis jika avgViews (post matang >= 6 jam) mencapai target
+  // 3. Tangga KPI: kunci kenaikan HANYA di evaluasi WEEKLY agar 1 post viral tidak bikin KPI melonjak tiap malam!
   const kpiBefore = config.kpi_target_views;
   let kpiAfter = kpiBefore;
   let kpiLevel = config.kpi_level;
   let kpiLeveledUp = false;
-  if (maturePosts.length >= 3 && avgViews >= kpiBefore) {
+  if (periodType === "weekly" && maturePosts.length >= 3 && avgViews >= kpiBefore) {
     kpiAfter = Math.round(kpiBefore * (1 + config.kpi_step_pct / 100));
     kpiLevel += 1;
     kpiLeveledUp = true;
   }
 
-  // 4. Distilasi pola menang & "Jangan Diulang" dengan Gemini
+  // 4. Distilasi pola menang & "Jangan Diulang": hanya perbarui saat WEEKLY atau ada hit >= 3x median (anti-amnesia!)
+  const shouldRefreshPatterns = periodType === "weekly" || growthSignal.streakActive;
   let winningPatterns = config.winning_patterns_json;
   let avoidPatterns = config.avoid_patterns_json;
   let reportSummary =
     syncedPosts.length === 0
       ? "Belum ada post @catatancompany yang dievaluasi."
-      : `Evaluasi ${periodType}: ${syncedPosts.length} post disinkronkan (${maturePosts.length} matang >= 6 jam, rata-rata ${avgViews} views, skor ${avgEngagement}).${kpiLeveledUp ? ` KPI naik level ke ${kpiAfter} views!` : ""}`;
+      : `Evaluasi ${periodType}: ${syncedPosts.length} post disinkronkan (${maturePosts.length} matang >= 24 jam, rata-rata ${avgViews} views, skor ${avgEngagement}).${kpiLeveledUp ? ` KPI naik level ke ${kpiAfter} views!` : ""}`;
 
-  if (ranked.length >= 2 && process.env.GEMINI_API_KEY) {
+  if (shouldRefreshPatterns && ranked.length >= 2 && process.env.GEMINI_API_KEY) {
     try {
       const topSnippet = ranked
         .slice(0, 5)
@@ -1475,23 +1612,10 @@ Kembalikan HANYA JSON valid:
     report_summary: finalReportSummary,
   });
 
-  await sb
-    .from("threads_auto_config")
-    .update({
-      kpi_target_views: kpiAfter,
-      kpi_level: kpiLevel,
-      winning_patterns_json: winningPatterns,
-      avoid_patterns_json: avoidPatterns,
-      strategy_notes: growthSignal.signalNote || config.strategy_notes,
-      last_followers_count: followersCount ?? config.last_followers_count,
-      last_evaluated_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", 1);
-
-  // 5. Auto-reply maks 10 komentar ringan (chill + emoji) & teruskan komentar sensitif ke Telegram
+  // 5. Auto-reply maks 10 komentar ringan + panen pertanyaan audiens -> bahan topik otomatis!
   let autoRepliedCount = 0;
   const sensitiveAlerts: Array<{ username: string; text: string; postUrl: string }> = [];
+  const harvestedQuestions: string[] = [];
   if (periodType === "daily" && process.env.GEMINI_API_KEY) {
     const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000;
     const recentForReplies = syncedPosts
@@ -1512,6 +1636,16 @@ Kembalikan HANYA JSON valid:
       const replies = await fetchThreadsReplies(meta.rootId, "threads_catatancompany");
       for (const rep of replies) {
         if (rep.isOwnedByMe) continue;
+        // Panen pertanyaan/keresahan audiens untuk flywheel demand -> ide konten berikutnya
+        if (
+          harvestedQuestions.length < 3 &&
+          rep.text.trim().length >= 18 &&
+          /[?]|gimana|kenapa|mending|cara\b|butuh\b|susah\b/i.test(rep.text)
+        ) {
+          harvestedQuestions.push(
+            safeUnicode(rep.text).replace(/\s+/g, " ").replace(/\u2014|\u2013/g, ",").trim().slice(0, 110)
+          );
+        }
         // Cek apakah kita sudah pernah membalas komentar ini (ground truth dari API)
         const subReplies = await fetchThreadsReplies(rep.id, "threads_catatancompany");
         if (subReplies.some((sr) => sr.isOwnedByMe)) continue;
@@ -1583,6 +1717,26 @@ Kembalikan HANYA JSON valid:
     }
   }
 
+  // Update strategy_notes tanpa menghapus catatan manual pemilik (termasuk pertanyaan audiens yang baru dipanen!)
+  const mergedNotes = mergeStrategyNotes(config.strategy_notes, {
+    growthNote: growthSignal.signalNote || null,
+    audienceQuestions: harvestedQuestions.length > 0 ? harvestedQuestions : null,
+  });
+
+  await sb
+    .from("threads_auto_config")
+    .update({
+      kpi_target_views: kpiAfter,
+      kpi_level: kpiLevel,
+      winning_patterns_json: winningPatterns,
+      avoid_patterns_json: avoidPatterns,
+      strategy_notes: mergedNotes,
+      last_followers_count: followersCount ?? config.last_followers_count,
+      last_evaluated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", 1);
+
   // 6. Usulan KPI Naik Kelas (khusus evaluasi bulanan: jika 3 evaluasi mingguan terakhir tercapai)
   let kpiUpgradeProposal: string | null = null;
   if (periodType === "monthly") {
@@ -1610,13 +1764,22 @@ Kembalikan HANYA JSON valid:
       ? followersCount - config.last_followers_count
       : null;
 
+  const hotPosts = syncedPosts
+    .filter((p) => growthSignal.hitIds.has(p.id))
+    .slice(0, 3)
+    .map((p) => {
+      const link = (posts ?? []).find((r) => String(r.id) === p.id)?.permalink || "-";
+      return `- ${p.views} views (${p.replies_count} reply): "${p.root_text.replace(/\s+/g, " ").slice(0, 90)}" (${link})`;
+    });
+
   const tgLines = [
     ...(shadowbanWarning
-      ? ["PERINGATAN SHADOWBAN: >= 6 post berturut-turut (umur >= 6 jam) views <= 5!", ""]
+      ? ["PERINGATAN SHADOWBAN: >= 6 post berturut-turut (umur >= 24 jam) views <= 5!", ""]
       : []),
     `Laporan ${periodType.toUpperCase()} @catatancompany (${periodDate})`,
-    `Post dicek: ${syncedPosts.length} (matang >=6 jam: ${maturePosts.length}${manualSyncedCount > 0 ? `, +${manualSyncedCount} manual baru` : ""})`,
+    `Post dicek: ${syncedPosts.length} (matang >=24 jam: ${maturePosts.length}${manualSyncedCount > 0 ? `, +${manualSyncedCount} manual baru` : ""})`,
     `Avg Views: ${avgViews} | Avg Skor: ${avgEngagement}`,
+    ...(growthSignal.signalNote ? [`Growth Signal: ${growthSignal.signalNote}`] : []),
     ...(followersCount !== null
       ? [
           `Followers: ${followersCount}${
@@ -1633,6 +1796,20 @@ Kembalikan HANYA JSON valid:
     "",
     `Ringkasan:\n${reportSummary}`,
   ];
+  if (hotPosts.length > 0) {
+    tgLines.push(
+      "",
+      "HOT POST >= 3x MEDIAN (momen bagus balas komentar / arahkan link bio atau careerclarity-app.vercel.app):",
+      ...hotPosts
+    );
+  }
+  if (harvestedQuestions.length > 0) {
+    tgLines.push(
+      "",
+      "Ide dari Komentar Audiens (masuk otomatis ke catatan strategi):",
+      ...harvestedQuestions.map((q) => `- "${q}"`)
+    );
+  }
   if (winningPatterns.length > 0) {
     tgLines.push("", "Pola Menang (80%):", ...winningPatterns.map((p) => `- ${p}`));
   }

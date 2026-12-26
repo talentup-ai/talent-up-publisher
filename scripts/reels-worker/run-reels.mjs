@@ -86,7 +86,23 @@ async function gatherResearch() {
     }
   } catch {}
 
-  return { news, jobStats };
+  let winningThreads = [];
+  let audienceQuestions = [];
+  if (APP_URL && CRON_SECRET) {
+    try {
+      const wRes = await fetch(`${APP_URL}/api/cron/catatancompany-winners`, {
+        headers: { Authorization: `Bearer ${CRON_SECRET}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (wRes.ok) {
+        const wJson = await wRes.json();
+        winningThreads = Array.isArray(wJson.winners) ? wJson.winners : [];
+        audienceQuestions = Array.isArray(wJson.audienceQuestions) ? wJson.audienceQuestions : [];
+      }
+    } catch {}
+  }
+
+  return { news, jobStats, winningThreads, audienceQuestions };
 }
 
 async function callGeminiJson(prompt, temp = 0.85) {
@@ -188,6 +204,12 @@ async function runCreativePipeline(research) {
   const dataBlock = [
     research.jobStats
       ? `DATA PRIMER SCANNER HARI INI (100% asli, boleh dikutip!): ${research.jobStats.boardsChecked} perusahaan remote global, total ${research.jobStats.totalOpen} lowongan terbuka, ${research.jobStats.eligibleIndonesia} lolos filter lokasi Indonesia/Global, ${research.jobStats.rejectedStaleOrPlaceholder} dibuang karena >120 hari / form tunggu.`
+      : "",
+    research.winningThreads?.length
+      ? `HOOK THREADS @catatancompany YANG TERBUKTI MENANG (boleh diadaptasi jadi video!):\n${research.winningThreads.map((w, i) => `${i + 1}. [${w.views} views, ${w.replies} reply] ${w.text}`).join("\n")}`
+      : "",
+    research.audienceQuestions?.length
+      ? `PERTANYAAN NYATA DARI KOMENTAR AUDIENS (prioritaskan jika relevan!):\n${research.audienceQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}`
       : "",
     research.news.length
       ? `BERITA DUNIA KERJA INDONESIA TERKINI:\n${research.news.map((t, i) => `${i + 1}. ${t}`).join("\n")}`
