@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated, verifyCronSecret } from "@/lib/auth";
+import { sendTelegramReport } from "@/lib/catatancompany-engine";
 import { executePlatformJob } from "@/lib/publishers";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -18,11 +19,12 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
 
     const staleLockBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const retrySince = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
 
     // Ambil job jatuh tempo (scheduled_at <= now):
     // - status queued
     // - status processing yang macet >10 menit (mis. timeout Vercel)
-    // - status failed karena IG/Threads masih transcoding ("masih memproses") agar auto-retry tanpa upload ulang
+    // - status failed karena IG/Threads masih transcoding ("masih memproses") dalam 48 jam terakhir
     const { data: dueJobs, error } = await sb
       .from("platform_jobs")
       .select("id, platform, scheduled_at")
@@ -31,7 +33,7 @@ export async function POST(request: Request) {
         [
           "status.eq.queued",
           `and(status.eq.processing,locked_at.lt.${staleLockBefore})`,
-          "and(status.eq.failed,error_message.ilike.*masih memproses*)",
+          `and(status.eq.failed,error_message.ilike.*masih memproses*,scheduled_at.gte.${retrySince})`,
         ].join(",")
       )
       .order("scheduled_at", { ascending: true })
@@ -74,6 +76,54 @@ export async function POST(request: Request) {
       }
       const outcome = await executePlatformJob(job.id);
       results.push({ ...outcome, platform: job.platform });
+    }
+
+    // Kirim alert Telegram jika ada kegagalan permanen (bukan error transcoding sementara)
+    const permanentFailures = results.filter(
+      (r) =>
+        !r.ok &&
+        r.status === "failed" &&
+        !String(r.error || "").toLowerCase().includes("masih memproses")
+    );
+    if (permanentFailures.length > 0) {
+      const lines = permanentFailures.map(
+        (f) => `- ${f.platform}: ${Array.from(String(f.error || "Unknown error")).slice(0, 180).join("")}`
+      );
+      await sendTelegramReport(
+        `ALERT Publish Gagal (${permanentFailures.length} job)\n${lines.join("\n")}\nCek: /queue`
+      ).catch(() => {});
+    }
+
+    // Pengingat harian H-7 token OAuth (jalan 1x/hari di slot 09:00-09:14 WIB)
+    const wibParts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Jakarta",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date());
+    const wibHour = Number(wibParts.find((p) => p.type === "hour")?.value ?? -1);
+    const wibMin = Number(wibParts.find((p) => p.type === "minute")?.value ?? -1);
+    if (wibHour === 9 && wibMin < 15) {
+      const warnCutoff = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      const { data: tokens } = await sb
+        .from("oauth_tokens")
+        .select("provider, account_name, expires_at")
+        .in("provider", ["meta", "meta_catatancompany", "threads", "threads_catatancompany", "linkedin"]);
+      const expiring = (tokens ?? []).filter(
+        (t) => t.expires_at && new Date(t.expires_at).getTime() <= warnCutoff
+      );
+      if (expiring.length > 0) {
+        const lines = expiring.map((t) => {
+          const daysLeft = Math.ceil(
+            (new Date(t.expires_at as string).getTime() - Date.now()) / (24 * 60 * 60 * 1000)
+          );
+          const status = daysLeft <= 0 ? "EXPIRED" : `sisa ${daysLeft} hari`;
+          return `- ${t.provider}${t.account_name ? ` (${t.account_name})` : ""}: ${status}`;
+        });
+        await sendTelegramReport(
+          `PENGINGAT Token OAuth Hampir Habis\n${lines.join("\n")}\nReconnect di: /settings`
+        ).catch(() => {});
+      }
     }
 
     return NextResponse.json({

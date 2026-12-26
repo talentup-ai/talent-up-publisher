@@ -29,7 +29,7 @@ export async function POST(request: Request) {
 
     const videoUrl = body.videoUrl?.trim() || "";
     r2KeyToClean = body.r2Key?.trim() || "";
-    const caption = (body.caption || "").trim().slice(0, 2150);
+    const caption = Array.from((body.caption || "").trim()).slice(0, 2150).join("");
     const hookTitle = body.hookTitle?.trim() || "Reels Drama Kantor";
     const segment = body.segment?.trim() || "career";
     const slot = body.slot?.trim() || "cron";

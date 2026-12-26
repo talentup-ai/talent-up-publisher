@@ -95,7 +95,9 @@ async function recordLog(params: {
       platform: params.platform,
       trigger_type: params.triggerType,
       sender_username: params.senderUsername ?? null,
-      incoming_text: params.incomingText?.slice(0, 500) ?? null,
+      incoming_text: params.incomingText
+        ? Array.from(params.incomingText).slice(0, 500).join("")
+        : null,
       action_taken: params.actionTaken,
       status: params.status,
       error_message: params.errorMessage ?? null,

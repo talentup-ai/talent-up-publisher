@@ -80,7 +80,7 @@ export async function publishTikTokVideo(input: PublishInput): Promise<PublishRe
   const bodyPayload = isDirect
     ? {
         post_info: {
-          title: input.caption.slice(0, 2200),
+          title: Array.from(input.caption).slice(0, 2200).join(""),
           privacy_level: "PUBLIC_TO_EVERYONE",
           disable_duet: false,
           disable_comment: false,
