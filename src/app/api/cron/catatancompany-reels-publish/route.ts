@@ -43,8 +43,14 @@ export async function POST(request: Request) {
       throw new Error("IG @catatancompany (meta_catatancompany) belum terhubung di Settings.");
     }
     const igUserId = String(token.metadata.ig_user_id || "");
+    const igUsername = String(token.metadata.ig_username || "").toLowerCase();
     if (!igUserId) {
       throw new Error("ig_user_id tidak ditemukan untuk meta_catatancompany.");
+    }
+    if (igUsername.includes("talent_up")) {
+      throw new Error(
+        `GUARDRAIL AKTIF: Token meta_catatancompany masih mengarah ke @${igUsername}! Silakan klik "Hubungkan Ulang" pada IG Feed di /catatancompany dan pilih HANYA Page Catatan Company.`
+      );
     }
 
     // 1. Create IG Reels container

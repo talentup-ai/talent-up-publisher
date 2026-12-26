@@ -92,10 +92,38 @@ export async function GET(
           }>;
         };
 
+        const targetMetaProvider =
+          cookieStore.get("oauth_meta_target")?.value === "meta_catatancompany"
+            ? "meta_catatancompany"
+            : "meta";
+
         const pages = pagesData.data ?? [];
+        const isCatatanPage = (p: (typeof pages)[number]) => {
+          const pname = (p.name || "").toLowerCase();
+          const igU = (
+            p.instagram_business_account?.username ||
+            p.connected_instagram_account?.username ||
+            ""
+          ).toLowerCase();
+          return p.id === "61598109415622" || pname.includes("catatan") || igU.includes("catatan");
+        };
+        const isMainTalentUpPage = (p: (typeof pages)[number]) => {
+          const pname = (p.name || "").toLowerCase();
+          const igU = (
+            p.instagram_business_account?.username ||
+            p.connected_instagram_account?.username ||
+            ""
+          ).toLowerCase();
+          return pname.includes("talent up") || igU.includes("talent_up");
+        };
+
         const preferredPage =
-          pages.find((p) => p.instagram_business_account?.id || p.connected_instagram_account?.id) ||
-          pages[0];
+          targetMetaProvider === "meta_catatancompany"
+            ? pages.find(isCatatanPage)
+            : pages.find((p) => !isCatatanPage(p) && (p.instagram_business_account?.id || p.connected_instagram_account?.id)) ||
+              pages.find(isMainTalentUpPage) ||
+              pages.find((p) => p.instagram_business_account?.id || p.connected_instagram_account?.id) ||
+              pages[0];
 
         let fbPageId = preferredPage?.id ?? "";
         let fbPageName = preferredPage?.name ?? "";
@@ -167,10 +195,20 @@ export async function GET(
           .filter(Boolean)
           .join(" • ") || "Meta Connected";
 
-        const targetMetaProvider =
-          cookieStore.get("oauth_meta_target")?.value === "meta_catatancompany"
-            ? "meta_catatancompany"
-            : "meta";
+        if (targetMetaProvider === "meta_catatancompany") {
+          const igLower = igUsername.toLowerCase();
+          const fbLower = fbPageName.toLowerCase();
+          if (igLower.includes("talent_up") || (igLower && !igLower.includes("catatan") && !fbLower.includes("catatan"))) {
+            throw new Error(
+              `Salah akun terdeteksi (${accountName})! Pastikan saat login OAuth kamu HANYA mencentang Page "Catatan Company" & IG "@catatancompany" (jangan centang Talent Up).`
+            );
+          }
+          if (!igUserId) {
+            throw new Error(
+              `IG Business/Creator @catatancompany belum ditemukan pada Page "${fbPageName || "-"}". Pastikan IG @catatancompany sudah tipe Professional & terhubung ke FB Page Catatan Company.`
+            );
+          }
+        }
 
         await saveOAuthToken({
           provider: targetMetaProvider,
