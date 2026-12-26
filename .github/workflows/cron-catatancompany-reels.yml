@@ -6,11 +6,16 @@ on:
     - cron: "0 5 * * *"
     - cron: "0 12 * * *"
   workflow_dispatch:
+    inputs:
+      engine:
+        description: "Engine override (auto / diorama_3d / dual_card_psych / office_padlock / dark_spotlight / editorial_cutaway)"
+        required: false
+        default: "auto"
 
 jobs:
   render-and-publish-reels:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -20,8 +25,10 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install ffmpeg & verify Chrome
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-color-emoji
+          which google-chrome || which chromium || which chromium-browser
 
       - name: Determine WIB slot
         id: slot
@@ -40,4 +47,5 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           REELS_SLOT: ${{ steps.slot.outputs.label }}
+          PREVIEW_ENGINE: ${{ github.event.inputs.engine || '' }}
         run: node scripts/reels-worker/run-reels.mjs
