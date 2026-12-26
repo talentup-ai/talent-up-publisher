@@ -1,0 +1,43 @@
+name: Catatan Company IG Reels Auto-Publish
+
+on:
+  schedule:
+    # 2x sehari prime time WIB (12:00 WIB & 19:00 WIB) — aman untuk pemanasan akun baru
+    - cron: "0 5 * * *"
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+
+jobs:
+  render-and-publish-reels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Determine WIB slot
+        id: slot
+        run: |
+          if [ "${{ github.event.schedule }}" = "0 5 * * *" ]; then
+            echo "label=12:00" >> $GITHUB_OUTPUT
+          elif [ "${{ github.event.schedule }}" = "0 12 * * *" ]; then
+            echo "label=19:00" >> $GITHUB_OUTPUT
+          else
+            echo "label=manual" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Render & Publish IG Reels @catatancompany
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REELS_SLOT: ${{ steps.slot.outputs.label }}
+        run: node scripts/reels-worker/run-reels.mjs
