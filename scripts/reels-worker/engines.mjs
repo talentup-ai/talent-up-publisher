@@ -193,8 +193,10 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#1F282E;font-fam
 .sb-quote{font-family:Georgia,"Times New Roman",serif;font-size:50px;font-weight:700;line-height:1.28;letter-spacing:-.01em}
 .sb-speaker{margin-top:26px;font-size:25px;font-weight:800;opacity:.78}
 /* OPTIONAL CARTOON EXPLAINER STICKER (Explainer mode ONLY — Opsi A) */
-#sticker-wrap{position:absolute;bottom:296px;right:30px;width:248px;height:248px;z-index:55;pointer-events:none;opacity:0;transform-origin:50% 90%;filter:drop-shadow(0 16px 26px rgba(0,0,0,.32))}
-#sticker-img{width:100%;height:100%;object-fit:contain}
+#sticker-wrap{position:absolute;bottom:284px;right:108px;width:264px;z-index:55;pointer-events:none;opacity:0;transform-origin:50% 90%;display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 16px 26px rgba(0,0,0,.32))}
+#sticker-img{width:258px;height:258px;object-fit:contain}
+#sticker-role{margin-top:-12px;background:#1A1C1E;color:#F5EFE2;border:2.5px solid #D4A359;border-radius:999px;padding:7px 20px;font-size:20px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;display:flex;align-items:center;gap:8px;box-shadow:0 8px 18px rgba(0,0,0,.35)}
+#sticker-role .rdot{width:9px;height:9px;border-radius:50%;background:#6ECF8E}
 /* Clean Editorial Captions */
 #cap-wrap{position:absolute;bottom:176px;left:58px;right:58px;display:flex;justify-content:center;z-index:60}
 #cap{background:rgba(20,22,24,.84);border:2px solid rgba(245,239,226,.18);border-radius:22px;padding:18px 34px;text-align:center;font-size:40px;font-weight:800;line-height:1.28;color:#F5EFE2;max-width:950px;box-shadow:0 14px 36px rgba(0,0,0,.24)}
@@ -290,7 +292,7 @@ ${scenes.map((sc, idx) => {
     <div id="sc-${idx}-cc" class="c-card"><div class="c-head">${esc(sc.headline || "")}</div><div class="c-rule"></div><div class="c-ital">${esc(sc.italicNote || "")}</div></div>
   </section>`;
 }).join("")}
-<div id="sticker-wrap"><img id="sticker-img" alt="" /></div>
+<div id="sticker-wrap"><img id="sticker-img" alt="" /><div id="sticker-role"><span class="rdot"></span><span id="sticker-role-txt">${esc(script.stickerRole || "HR Global")}</span></div></div>
 <div id="cap-wrap"><div id="cap"></div></div>
 <div class="disc" id="hud-disc">${esc(script.disclaimer || "Catatan Company • Data nyata & ilustrasi edukasi")}</div>
 ${buildEndCardHtml(assets.avatar, endQ, monetizeMode)}
@@ -370,14 +372,15 @@ window.__setTime=function(t){
   const endOp=t>=SE?eo((t-SE)/0.35):0;
   const hudOp=String(1-endOp);
   ["hud-prog","hud-brand","hud-src","hud-disc"].forEach(id=>{const el=$(id);if(el)el.style.opacity=hudOp;});
-  // Optional animated cartoon meme-sticker narrator (Opsi A: explainer mode only!)
-  const sw=$("sticker-wrap"),si=$("sticker-img");
+  // Optional animated cartoon meme-sticker narrator + dynamic credential pill (Opsi A: explainer mode only!)
+  const sw=$("sticker-wrap"),si=$("sticker-img"),sr=$("sticker-role-txt");
   if(sw&&si){
     if(SHOW_STICKER&&STICKERS&&t<SE){
       const fallbackPose=actIdx===0?"explain":actSc.type==="window_typewriter"?"skeptic":actSc.type==="node_diagram"?"shock":"smirk";
       const pose=actSc.stickerPose||fallbackPose;
       const src=STICKERS[pose]||STICKERS.explain||Object.values(STICKERS)[0];
       if(src&&si.getAttribute("src")!==src)si.setAttribute("src",src);
+      if(sr&&actSc.stickerRole)sr.textContent=actSc.stickerRole;
       const localT=t-actIdx*span;
       const pop=eo(localT/0.22);
       const speaking=WORDS.some(w=>t>=w.start&&t<=w.end);

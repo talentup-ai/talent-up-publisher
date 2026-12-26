@@ -118,6 +118,7 @@ function getVerifiedDataPilot() {
   return {
     contentMode: "explainer",
     showSticker: true,
+    stickerRole: "HR Global",
     sourceBadge: "DATA SCAN 9 BOARD",
     disclaimer: "Catatan Company • Data asli scan 9 ATS publik global (26 Des 2026)",
     kicker: "INVESTIGASI LOKER",
@@ -323,8 +324,14 @@ Kembalikan HANYA JSON valid:
 
   const vis = await callGeminiJson(visualPrompt, 0.72);
   script.contentMode = contentMode;
-  // Opsi A: Sticker kartun HANYA muncul untuk episode explainer (storytelling/contrast tetap bersih ala Modal Cerita!)
+  // Opsi A: Sticker kartun + badge kredensial HANYA muncul untuk episode explainer!
   script.showSticker = contentMode === "explainer";
+  const topicText = `${room?.winner?.lens || ""} ${room?.winner?.angle || ""} ${script.kicker || ""}`.toLowerCase();
+  script.stickerRole = /(skill|komunikasi|leader|tim|presentasi|produktiv|belajar|meeting|growth)/i.test(topicText)
+    ? "Trainer"
+    : /(interview|cv|ats|gaji|nego|karir|promosi|pivot|lamaran|resign|portofolio)/i.test(topicText)
+      ? "Career Coach"
+      : "HR Global";
   script.scenes = Array.isArray(vis?.scenes) && vis.scenes.length >= 2 ? vis.scenes.slice(0, 5) : getVerifiedDataPilot().scenes;
   script.captionLines = sanitizeCaption(script.captionLines || "");
   if (MONETIZE_MODE === "sell" && !/careerclarity-app\.vercel\.app/i.test(script.captionLines)) {
