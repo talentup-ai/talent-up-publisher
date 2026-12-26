@@ -49,6 +49,8 @@ export async function GET(
       ? "Leadership"
       : post.pillar === "tips_karir_cv"
       ? "Tips Kerja"
+      : post.pillar === "info_loker"
+      ? "Info Loker"
       : "Dunia Kerja");
 
   const logoInline = loadLogoDataUrl("logo-inline.png");

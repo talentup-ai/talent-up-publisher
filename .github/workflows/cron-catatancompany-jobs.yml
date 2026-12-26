@@ -1,0 +1,31 @@
+name: Catatan Company Valid Job Scanner
+
+on:
+  schedule:
+    # Senin, Rabu, Jumat jam 08:30 WIB (01:30 UTC) sebelum siklus Day 1 teaser jam 17:30 WIB
+    - cron: "30 1 * * 1,3,5"
+  workflow_dispatch:
+
+jobs:
+  scan-and-sync-jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Scan & Validate Public Jobs -> Sync Supabase
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
+            exit 1
+          fi
+          node .agents/skills/valid-job-finder/scan-jobs.mjs --sync --limit 16

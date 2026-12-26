@@ -1,0 +1,41 @@
+{
+  "description": "Curated public zero-token ATS job board watchlist for @catatancompany Info Loker Valid (Greenhouse, Lever, Ashby, Workable). Covers general public roles (entry-level to experienced) eligible for Indonesia onsite/hybrid or Remote open to Indonesia/APAC/Worldwide.",
+  "excluded_title_patterns": [
+    "\\bintern\\s*\\(unpaid\\)",
+    "\\bcommission only\\b",
+    "\\bvolunteer\\b",
+    "\\bph\\.d\\.?\\s+required\\b",
+    "\\btalent\\s+(?:community|pool|network)\\b",
+    "\\bsign\\s*up\\b",
+    "\\bgeneral\\s+application\\b",
+    "\\bexpression\\s+of\\s+interest\\b"
+  ],
+  "remote_eligible_keywords": [
+    "remote",
+    "worldwide",
+    "anywhere",
+    "global",
+    "distributed",
+    "apac",
+    "asia",
+    "southeast asia",
+    "sea",
+    "indonesia",
+    "jakarta",
+    "bandung",
+    "surabaya",
+    "yogyakarta",
+    "bali"
+  ],
+  "boards": [
+    { "company": "GitLab", "ats": "greenhouse", "token": "gitlab", "industry": "Teknologi & Cloud" },
+    { "company": "Buffer", "ats": "ashby", "token": "buffer", "industry": "SaaS & Social Media" },
+    { "company": "Oyster HR", "ats": "ashby", "token": "oyster", "industry": "HR Tech & Remote EOR" },
+    { "company": "Remote.com", "ats": "greenhouse", "token": "remotecom", "industry": "HR Tech & Remote EOR" },
+    { "company": "Canonical", "ats": "greenhouse", "token": "canonical", "industry": "Teknologi & Open Source" },
+    { "company": "Wikimedia Foundation", "ats": "greenhouse", "token": "wikimedia", "industry": "Teknologi & Non-Profit" },
+    { "company": "Linear", "ats": "ashby", "token": "linear", "industry": "SaaS & Produktivitas" },
+    { "company": "Vercel", "ats": "greenhouse", "token": "vercel", "industry": "Teknologi & Cloud" },
+    { "company": "Supabase", "ats": "ashby", "token": "supabase", "industry": "Teknologi & Cloud" }
+  ]
+}

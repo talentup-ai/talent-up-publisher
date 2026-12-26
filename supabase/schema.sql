@@ -240,6 +240,39 @@ ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS ig_media_id TEXT;
 ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS ig_permalink TEXT;
 ALTER TABLE threads_auto_posts ADD COLUMN IF NOT EXISTS ig_posted_at TIMESTAMPTZ;
 
+-- 8e. Info Loker Valid (@catatancompany) — persistent queue, pasangan Day 1/Day 2, cadangan industri sama & anti-duplikasi
+CREATE TABLE IF NOT EXISTS job_post_queue (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  dedup_key TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  company TEXT NOT NULL,
+  industry TEXT NOT NULL,
+  location TEXT NOT NULL,
+  work_mode TEXT NOT NULL CHECK (work_mode IN ('remote', 'hybrid', 'onsite')),
+  seniority TEXT,
+  source_ats TEXT NOT NULL,
+  apply_method TEXT NOT NULL CHECK (apply_method IN ('url', 'email')),
+  apply_url TEXT,
+  apply_email TEXT,
+  email_subject TEXT,
+  salary_text TEXT,
+  summary TEXT,
+  posted_date DATE,
+  last_verified_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'backup', 'teased', 'dropped', 'expired', 'failed')),
+  cycle_date DATE,
+  paired_primary_id UUID REFERENCES job_post_queue(id) ON DELETE SET NULL,
+  day1_post_id UUID REFERENCES threads_auto_posts(id) ON DELETE SET NULL,
+  day2_post_id UUID REFERENCES threads_auto_posts(id) ON DELETE SET NULL,
+  replaced_by_id UUID REFERENCES job_post_queue(id) ON DELETE SET NULL,
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_job_post_queue_status ON job_post_queue (status, industry, posted_date DESC);
+CREATE INDEX IF NOT EXISTS idx_job_post_queue_paired ON job_post_queue (paired_primary_id);
+
 -- 9. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oauth_tokens ENABLE ROW LEVEL SECURITY;
@@ -251,6 +284,7 @@ ALTER TABLE threads_daily_digests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE threads_auto_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE threads_auto_posts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE threads_auto_evaluations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE job_post_queue ENABLE ROW LEVEL SECURITY;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;

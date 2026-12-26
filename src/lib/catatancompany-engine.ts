@@ -7,6 +7,12 @@ import {
   publishThreadsChain,
   replyToThreadsComment,
 } from "@/lib/publishers/threads";
+import {
+  getJakartaDayOfWeek,
+  resolveDay2Job,
+  verifyJobLive,
+  type JobQueueRow,
+} from "@/lib/job-finder";
 import { getDecryptedOAuthToken, getSupabaseAdmin } from "@/lib/supabase";
 import { getJakartaDateString } from "@/lib/threads-digest";
 
@@ -15,7 +21,8 @@ export type CatatanPillar =
   | "tips_karir_cv"
   | "bocoran_hr"
   | "leadership_tim"
-  | "soft_sell_bio";
+  | "soft_sell_bio"
+  | "info_loker";
 
 export type CatatanContentMode = "exploit_80" | "explore_20";
 export type CatatanCtaMode = "organic" | "soft_sell";
@@ -132,6 +139,8 @@ const PILLAR_BRIEFS: Record<CatatanPillar, string> = {
     "Dinamika tim, komunikasi atasan-bawahan, manajemen konflik, dan leadership ringan (jembatan natural ke kredibilitas coaching & in-house training tanpa terasa jualan).",
   soft_sell_bio:
     "Edukasi singkat bernilai tinggi dulu, lalu sisipkan ajakan halus tanpa tekanan ke ekosistem Talent Up: saat menyebut Career Coach AI, WAJIB sertakan link langsung https://careerclarity-app.vercel.app/ (jangan cuma sebut nama produk saja agar tidak nyasar ke produk lain), atau link bio untuk komunitas/training tim.",
+  info_loker:
+    "Siklus Info Loker Valid 2 hari: Day 1 teaser 1 loker unggulan (remote/onsite & industri saja, tanpa link), Day 2 drop loker resmi yang sudah di-re-verify + 1 baris halus ke https://careerclarity-app.vercel.app/.",
 };
 
 const PILLAR_DEFAULT_TOPIC_TAGS: Record<CatatanPillar, string[]> = {
@@ -140,6 +149,7 @@ const PILLAR_DEFAULT_TOPIC_TAGS: Record<CatatanPillar, string[]> = {
   bocoran_hr: ["HR Indonesia", "Rekrutmen", "Dunia Kerja"],
   leadership_tim: ["Leadership", "Manajemen Tim", "Dunia Kerja"],
   soft_sell_bio: ["Karir", "Tips Kerja", "Pengembangan Diri"],
+  info_loker: ["Lowongan Kerja", "Info Loker", "Karir"],
 };
 
 const HOOK_PATTERNS = [
@@ -293,33 +303,142 @@ export async function sendTelegramReport(text: string): Promise<{ sent: boolean;
   }
 }
 
+export function computeCatatanRotation(
+  config: Pick<CatatanAutoConfig, "explore_ratio" | "soft_sell_ratio" | "winning_patterns_json">,
+  sequenceIndex: number
+): {
+  pillar: CatatanPillar;
+  contentMode: CatatanContentMode;
+  ctaMode: CatatanCtaMode;
+  isSoftSell: boolean;
+  isExplore: boolean;
+  organicIndex: number;
+} {
+  // Pisahkan offset soft_sell_bio, explore_20, dan leadership_tim agar tidak saling menimpa:
+  // Contoh rasio 0.2 (every = 5): explore -> index 1, soft_sell -> index 2,
+  // sedangkan organicIndex hanya menghitung slot non-soft-sell sehingga leadership_tim (idx 4) selalu kebagian.
+  const sellEvery =
+    config.soft_sell_ratio <= 0 ? 0 : Math.max(1, Math.round(1 / config.soft_sell_ratio));
+  const sellOffset = sellEvery > 2 ? 2 : 0;
+  const isSoftSell =
+    config.soft_sell_ratio >= 1
+      ? true
+      : sellEvery > 0 && sequenceIndex % sellEvery === sellOffset;
+
+  const exploreEvery =
+    config.explore_ratio <= 0 ? 0 : Math.max(1, Math.round(1 / config.explore_ratio));
+  let exploreOffset = exploreEvery > 1 ? 1 : 0;
+  if (sellEvery > 1 && exploreEvery === sellEvery && exploreOffset === sellOffset) {
+    exploreOffset = (exploreOffset + 1) % exploreEvery;
+  }
+  const isExplore =
+    config.winning_patterns_json.length === 0
+      ? true
+      : exploreEvery > 0 && sequenceIndex % exploreEvery === exploreOffset;
+
+  let organicIndex = 0;
+  if (!isSoftSell && sellEvery > 0 && config.soft_sell_ratio < 1) {
+    for (let i = 0; i < sequenceIndex; i++) {
+      if (i % sellEvery !== sellOffset) organicIndex++;
+    }
+  } else {
+    organicIndex = sequenceIndex;
+  }
+
+  const pillar: CatatanPillar = isSoftSell
+    ? "soft_sell_bio"
+    : ORGANIC_PILLARS[organicIndex % ORGANIC_PILLARS.length];
+
+  return {
+    pillar,
+    contentMode: isExplore ? "explore_20" : "exploit_80",
+    ctaMode: isSoftSell ? "soft_sell" : "organic",
+    isSoftSell,
+    isExplore,
+    organicIndex,
+  };
+}
+
+export function buildJobTeaserMessages(
+  job: Pick<JobQueueRow, "work_mode" | "industry" | "seniority">
+): { topicTag: string; messages: string[] } {
+  const workLabel =
+    job.work_mode === "remote" ? "remote" : job.work_mode === "hybrid" ? "hybrid" : "onsite";
+  const seniorityLabel = (job.seniority || "entry-level sampai berpengalaman").toLowerCase();
+  const text = sanitizePostText(
+    [
+      `Ada 1 loker ${workLabel} di industri ${job.industry} yang lagi aktif dan masih buka minggu ini.`,
+      `Posisinya cocok buat level ${seniorityLabel}, dan bukan loker berbayar atau abal-abal.`,
+      `Detail lengkap plus cara daftarnya bakal tayang besok jam 17:30 WIB.`,
+      `Lagi lebih butuh info loker remote atau onsite di kota kalian sekarang?`,
+    ].join("\n\n"),
+    470
+  );
+  return {
+    topicTag: "Lowongan Kerja",
+    messages: [text],
+  };
+}
+
+export function buildJobDropMessages(
+  job: Pick<
+    JobQueueRow,
+    | "title"
+    | "company"
+    | "industry"
+    | "location"
+    | "work_mode"
+    | "apply_method"
+    | "apply_url"
+    | "apply_email"
+    | "email_subject"
+  >,
+  opts?: { replacedPrimary?: boolean }
+): { topicTag: string; messages: string[] } {
+  const workLabel =
+    job.work_mode === "remote" ? "remote" : job.work_mode === "hybrid" ? "hybrid" : "onsite";
+  const header = opts?.replacedPrimary
+    ? `Update singkat: loker kemarin baru tutup saat dicek ulang, jadi langsung diganti loker aktif lain di industri ${job.industry}.`
+    : `Info loker ${workLabel} di industri ${job.industry} yang kemarin disebut sudah siap.`;
+
+  const detailLines = [
+    `Posisi: ${job.title}`,
+    `Perusahaan: ${job.company}`,
+    `Lokasi: ${job.location} (${workLabel})`,
+    ...(job.apply_method === "email"
+      ? [
+          `Email lamaran: ${job.apply_email || ""}`,
+          `Subjek email: ${job.email_subject || `Lamaran - ${job.title}`}`,
+        ]
+      : [`Link apply resmi: ${job.apply_url || ""}`]),
+  ].join("\n");
+
+  const closing =
+    "Kalau mau rapihin CV atau simulasi interview dulu sebelum kirim, cek Career Coach AI di https://careerclarity-app.vercel.app/";
+
+  const fullText = [header, detailLines, closing].join("\n\n");
+  if (Array.from(sanitizePostText(fullText, 1200)).length <= 475) {
+    return {
+      topicTag: "Info Loker",
+      messages: [sanitizePostText(fullText, 480)],
+    };
+  }
+  return {
+    topicTag: "Info Loker",
+    messages: [
+      sanitizePostText([header, detailLines].join("\n\n"), 480),
+      sanitizePostText(closing, 480),
+    ],
+  };
+}
+
 export async function generateCatatanCompanyPost(
   config: CatatanAutoConfig,
   recentPosts: Array<{ root_text: string; pillar: string; hook_pattern: string | null; is_winner: boolean }>,
   sequenceIndex = 0
 ): Promise<GeneratedCatatanPost> {
   const todayCount = recentPosts.length;
-  // Rotasi deterministik 80/20 (misal explore_ratio = 0.2 -> selalu 4 exploit : 1 explore)
-  const exploreEvery =
-    config.explore_ratio <= 0 ? 0 : Math.max(1, Math.round(1 / config.explore_ratio));
-  const isExplore =
-    config.winning_patterns_json.length === 0
-      ? true
-      : exploreEvery > 0 && sequenceIndex % exploreEvery === exploreEvery - 1;
-  const contentMode: CatatanContentMode = isExplore ? "explore_20" : "exploit_80";
-
-  // Rotasi deterministik soft-sell (misal soft_sell_ratio = 0.2 -> selalu 4 organik : 1 soft-sell)
-  const sellEvery =
-    config.soft_sell_ratio <= 0 ? 0 : Math.max(1, Math.round(1 / config.soft_sell_ratio));
-  const isSoftSell =
-    config.soft_sell_ratio >= 1
-      ? true
-      : sellEvery > 0 && sequenceIndex % sellEvery === sellEvery - 1;
-  const ctaMode: CatatanCtaMode = isSoftSell ? "soft_sell" : "organic";
-
-  const pillar: CatatanPillar = isSoftSell
-    ? "soft_sell_bio"
-    : ORGANIC_PILLARS[sequenceIndex % ORGANIC_PILLARS.length];
+  const { pillar, contentMode, ctaMode } = computeCatatanRotation(config, sequenceIndex);
 
   // Pilih topik dari Bank Topik 40 (rotasi anti-repetisi tanpa migrasi SQL)
   const usedCorpus = recentPosts.map((p) => p.root_text.toLowerCase()).join(" | ");
@@ -556,6 +675,229 @@ export async function publishCatatanCompanyIgFeed(postId: string): Promise<{
   return { mediaId: pubData.id, permalink };
 }
 
+async function runCatatanCompanyJobCycle(
+  phase: "day1" | "day2",
+  postDate: string,
+  slotLabel: string
+) {
+  const sb = getSupabaseAdmin();
+
+  if (phase === "day1") {
+    const { data: queuedRows, error } = await sb
+      .from("job_post_queue")
+      .select("*")
+      .eq("status", "queued")
+      .order("posted_date", { ascending: false })
+      .order("created_at", { ascending: true })
+      .limit(10);
+
+    if (error) {
+      throw new Error(`Query job_post_queue Day 1 gagal: ${error.message}`);
+    }
+
+    let chosen: JobQueueRow | null = null;
+    for (const row of (queuedRows ?? []) as JobQueueRow[]) {
+      const check = await verifyJobLive(row);
+      if (check.valid) {
+        chosen = row;
+        break;
+      }
+      await sb
+        .from("job_post_queue")
+        .update({ status: "expired", error_message: check.reason || "Expired sebelum Day 1", updated_at: new Date().toISOString() })
+        .eq("id", row.id);
+    }
+
+    if (!chosen) {
+      return null;
+    }
+
+    // Pasangkan 1 cadangan industri sama bila tersedia
+    const { data: backupCandidate } = await sb
+      .from("job_post_queue")
+      .select("id")
+      .eq("status", "backup")
+      .eq("industry", chosen.industry)
+      .is("paired_primary_id", null)
+      .limit(1)
+      .maybeSingle();
+
+    const draft = buildJobTeaserMessages(chosen);
+    const published = await publishThreadsChain(draft.messages, "threads_catatancompany", {
+      topicTag: draft.topicTag,
+    });
+
+    const { data: insertedPost } = await sb
+      .from("threads_auto_posts")
+      .insert({
+        post_date: postDate,
+        slot_label: slotLabel,
+        pillar: "info_loker",
+        content_mode: "exploit_80",
+        cta_mode: "organic",
+        hook_pattern: "Teaser Info Loker",
+        topic_tag: draft.topicTag,
+        hypothesis: `Teaser loker ${chosen.work_mode} industri ${chosen.industry} (Day 1)`,
+        source: "auto_job_day1",
+        post_format: "single",
+        root_thread_id: published.rootId,
+        permalink: published.permalink ?? null,
+        root_text: draft.messages[0],
+        replies_json: [],
+        status: "published",
+      })
+      .select("id")
+      .single();
+
+    await sb
+      .from("job_post_queue")
+      .update({
+        status: "teased",
+        cycle_date: postDate,
+        last_verified_at: new Date().toISOString(),
+        day1_post_id: insertedPost?.id ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", chosen.id);
+
+    if (backupCandidate?.id) {
+      await sb
+        .from("job_post_queue")
+        .update({ paired_primary_id: chosen.id, updated_at: new Date().toISOString() })
+        .eq("id", backupCandidate.id);
+    }
+
+    return {
+      ok: true,
+      skipped: false,
+      jobCyclePhase: "day1",
+      jobId: chosen.id,
+      industry: chosen.industry,
+      postDate,
+      id: insertedPost?.id ?? null,
+      pillar: "info_loker",
+      contentMode: "exploit_80",
+      ctaMode: "organic",
+      hookPattern: "Teaser Info Loker",
+      topicTag: draft.topicTag,
+      rootThreadId: published.rootId,
+      permalink: published.permalink ?? null,
+      messages: draft.messages,
+    };
+  }
+
+  // Day 2: re-verify loker yang sudah di-teaser; fallback ke cadangan industri sama bila expired
+  const { data: teasedRow, error: teasedErr } = await sb
+    .from("job_post_queue")
+    .select("*")
+    .eq("status", "teased")
+    .order("cycle_date", { ascending: false })
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (teasedErr) {
+    throw new Error(`Query job_post_queue Day 2 gagal: ${teasedErr.message}`);
+  }
+  if (!teasedRow) {
+    return null;
+  }
+
+  const { data: backupRows } = await sb
+    .from("job_post_queue")
+    .select("*")
+    .in("status", ["backup", "queued"])
+    .order("posted_date", { ascending: false })
+    .limit(20);
+
+  const primary = teasedRow as JobQueueRow;
+  const resolved = await resolveDay2Job(primary, (backupRows ?? []) as JobQueueRow[], verifyJobLive);
+
+  for (const expId of resolved.expiredIds) {
+    await sb
+      .from("job_post_queue")
+      .update({
+        status: "expired",
+        error_message: expId === primary.id ? resolved.expiredReason || "Expired sebelum Day 2" : "Link tidak aktif saat re-verify Day 2",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", expId);
+  }
+
+  if (!resolved.selected) {
+    await sendTelegramReport(
+      `PERINGATAN Info Loker Day 2 (${postDate})\nLoker yang di-teaser (${primary.company} - ${primary.title}) tutup dan tidak ada cadangan aktif tersisa. Slot dialihkan ke post reguler.`
+    );
+    return null;
+  }
+
+  const target = resolved.selected;
+  const draft = buildJobDropMessages(target, { replacedPrimary: resolved.replacedPrimary });
+  const published = await publishThreadsChain(draft.messages, "threads_catatancompany", {
+    topicTag: draft.topicTag,
+  });
+
+  const { data: insertedPost } = await sb
+    .from("threads_auto_posts")
+    .insert({
+      post_date: postDate,
+      slot_label: slotLabel,
+      pillar: "info_loker",
+      content_mode: "exploit_80",
+      cta_mode: "soft_sell",
+      hook_pattern: resolved.replacedPrimary ? "Drop Info Loker (Fallback)" : "Drop Info Loker",
+      topic_tag: draft.topicTag,
+      hypothesis: `Drop loker ${target.apply_method} industri ${target.industry}${resolved.replacedPrimary ? " (pengganti expired)" : ""}`,
+      source: "auto_job_day2",
+      post_format: draft.messages.length > 1 ? "chain" : "single",
+      root_thread_id: published.rootId,
+      permalink: published.permalink ?? null,
+      root_text: draft.messages[0],
+      replies_json: draft.messages.slice(1),
+      status: "published",
+    })
+    .select("id")
+    .single();
+
+  if (resolved.replacedPrimary) {
+    await sb
+      .from("job_post_queue")
+      .update({ replaced_by_id: target.id, updated_at: new Date().toISOString() })
+      .eq("id", primary.id);
+  }
+
+  await sb
+    .from("job_post_queue")
+    .update({
+      status: "dropped",
+      last_verified_at: new Date().toISOString(),
+      day2_post_id: insertedPost?.id ?? null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", target.id);
+
+  return {
+    ok: true,
+    skipped: false,
+    jobCyclePhase: "day2",
+    replacedPrimary: resolved.replacedPrimary,
+    jobId: target.id,
+    company: target.company,
+    industry: target.industry,
+    applyMethod: target.apply_method,
+    postDate,
+    id: insertedPost?.id ?? null,
+    pillar: "info_loker",
+    contentMode: "exploit_80",
+    ctaMode: "soft_sell",
+    hookPattern: resolved.replacedPrimary ? "Drop Info Loker (Fallback)" : "Drop Info Loker",
+    topicTag: draft.topicTag,
+    rootThreadId: published.rootId,
+    permalink: published.permalink ?? null,
+    messages: draft.messages,
+  };
+}
+
 export async function runCatatanCompanyPost(options?: {
   force?: boolean;
   slotLabel?: string;
@@ -626,11 +968,37 @@ export async function runCatatanCompanyPost(options?: {
     }
   }
 
+  // Siklus Info Loker Valid di slot 17:30 WIB (3x/minggu: Sen/Rab/Jum Day 1 teaser, Sel/Kam/Sab Day 2 drop)
+  if (options?.slotLabel === "17:30") {
+    const dow = getJakartaDayOfWeek();
+    const jobPhase: "day1" | "day2" | null =
+      dow === 1 || dow === 3 || dow === 5
+        ? "day1"
+        : dow === 2 || dow === 4 || dow === 6
+        ? "day2"
+        : null;
+    if (jobPhase) {
+      try {
+        const jobResult = await runCatatanCompanyJobCycle(jobPhase, postDate, "17:30");
+        if (jobResult) {
+          return jobResult;
+        }
+        console.warn(`[catatancompany] Antrean loker kosong untuk ${jobPhase} (${postDate}), fallback ke post reguler.`);
+      } catch (jobErr) {
+        const msg = jobErr instanceof Error ? jobErr.message : String(jobErr);
+        console.error(`[catatancompany] Job cycle ${jobPhase} gagal, fallback reguler:`, msg);
+        await sendTelegramReport(`PERINGATAN Info Loker ${jobPhase} (${postDate})\nDetail: ${msg}\nSlot 17:30 WIB dialihkan ke post reguler.`);
+      }
+    }
+  }
+
+  // Hitung sequenceIndex khusus post reguler (kecuali info_loker) agar rotasi tetap seimbang
   const [{ count: totalPublished }, { data: recentRows }] = await Promise.all([
     sb
       .from("threads_auto_posts")
       .select("id", { count: "exact", head: true })
-      .eq("status", "published"),
+      .eq("status", "published")
+      .neq("pillar", "info_loker"),
     sb
       .from("threads_auto_posts")
       .select("root_text, pillar, hook_pattern, is_winner")
