@@ -116,6 +116,8 @@ async function callGeminiJson(prompt, temp = 0.85) {
 // Verified real-data sample from 26 Des 2026 scan (788 -> 197 -> 94!)
 function getVerifiedDataPilot() {
   return {
+    contentMode: "explainer",
+    showSticker: true,
     sourceBadge: "DATA SCAN 9 BOARD",
     disclaimer: "Catatan Company • Data asli scan 9 ATS publik global (26 Des 2026)",
     kicker: "INVESTIGASI LOKER",
@@ -191,56 +193,74 @@ async function runCreativePipeline(research) {
       : "",
   ].filter(Boolean).join("\n\n");
 
-  // Stage 2: Writer Room — Pitch 5 diverse ideas, self-critic, pick #1 winner
+  // Stage 2: Writer Room — Pitch 5 diverse angles across 3 viral formats (taxonomy from 12+ ref videos!)
   const pitchPrompt = `Kamu adalah Writer Room kreatif akun Instagram Reels @catatancompany.
 Tujuannya SAAT INI adalah **PERTUMBUHAN ORGANIK & FOLLOWERS** (BUKAN jualan kursus/aplikasi!).
 
 BAHAN RISET NYATA HARI INI:
 ${dataBlock || "Gunakan fenomena nyata psikologi kerja, budaya kantor Indonesia, atau kisah perusahaan dunia."}
 
-Buat 5 IDE CERITA berbeda memakai 5 lensa ini:
-1. Investigasi Data Nyata (gaya Tested for Creators: angka kontras + bongkar mitos)
-2. Ironi Keputusan / Kisah Perusahaan (gaya Modal Cerita: keputusan kecil yang berdampak besar)
-3. Simulasi Kontras (2 kondisi sama, 1 hasil ekstrem berbeda)
-4. Metafora Benda Sehari-hari (analogi tak terduga ke realita kerja)
-5. Fenomena Kantor Diam-diam (momen relatable tanpa klise motivator)
+Buat 5 IDE CERITA berbeda memakai 5 lensa ini (dan tandai contentMode masing-masing):
+1. Investigasi Data Nyata -> contentMode: "explainer" (Tested for Creators: angka kontras + bongkar mitos)
+2. Micro-Storytelling Konflik & Twist -> contentMode: "micro_story" (ala Pak Sutrisno/Lanang & lewatmalam.id: langsung di tengah konflik kantor Indonesia di detik 0-3 + plot twist akhir!)
+3. Dual-Card Contrast -> contentMode: "contrast_duo" (ala Dina vs Raka / Nara vs Dimas: 2 karakter Indonesia dengan kondisi awal sama, hasil karier ekstrem beda, tutup pertanyaan pilihan biner!)
+4. Kisah / Ironi Perusahaan -> contentMode: "micro_story" (Modal Cerita: keputusan kecil yang berdampak besar)
+5. Fenomena Kantor Diam-diam -> contentMode: "explainer" (realita HR/probation/WA kantor tanpa klise motivator)
 
-Nilai tiap ide (skor 0-10): hindari topik klise "3 tips lolos interview / CV bagus gagal ATS". Pilih HANYA 1 pemenang terbaik yang langsung jelas di Frame 0 tanpa suara!
+Nilai tiap ide (skor 0-10): hindari topik klise "3 tips lolos interview / CV bagus gagal ATS". Utamakan konflik spesifik kultur kerja Indonesia (grup WA kantor, probation, slip gaji, interview user, cuti). Pilih HANYA 1 pemenang terbaik yang langsung jelas di Frame 0 tanpa suara!
 
 Kembalikan HANYA JSON valid:
 {
   "pitches": [
-    { "lens": "...", "angle": "...", "frame0Visual": "...", "score": 8 }
+    { "lens": "...", "contentMode": "explainer|micro_story|contrast_duo", "angle": "...", "frame0Visual": "...", "score": 8 }
   ],
   "winner": {
     "lens": "...",
+    "contentMode": "explainer|micro_story|contrast_duo",
     "angle": "...",
-    "hookLine": "kalimat pembuka tajam berbasis fakta/kontras",
+    "hookLine": "kalimat pembuka in-medias-res tajam berbasis konflik/dialog/fakta",
     "openLoop": "pertanyaan/teka-teki yang bikin penonton nonton sampai akhir",
     "whyItWins": "1 kalimat alasan"
   }
 }`.trim();
 
   const room = await callGeminiJson(pitchPrompt, 0.92);
-  console.log("WRITER_ROOM_WINNER:", room?.winner?.lens, "|", room?.winner?.angle);
+  const contentMode = ["explainer", "micro_story", "contrast_duo"].includes(room?.winner?.contentMode)
+    ? room.winner.contentMode
+    : "explainer";
+  console.log("WRITER_ROOM_WINNER:", contentMode, "|", room?.winner?.lens, "|", room?.winner?.angle);
 
-  // Stage 3: Calm Documentary Scriptwriter (~127 WPM Modal Cerita cadence!)
+  // Stage 3: Calm Documentary / Micro-Story Scriptwriter (~127 WPM)
   const sellRule = MONETIZE_MODE === "sell"
     ? 'Boleh tutup CAPTION dengan 1 baris halus ke https://careerclarity-app.vercel.app/ + ajakan komen "AI".'
-    : 'FASE PERTUMBUHAN: DILARANG jualan, DILARANG sebut produk/aplikasi/Career Coach AI/link di naskah maupun caption! Tutup dengan pertanyaan diskusi / ajakan ikuti seri berikutnya.';
+    : 'FASE PERTUMBUHAN: DILARANG jualan, DILARANG sebut produk/aplikasi/Career Coach AI/link di naskah maupun caption! Tutup dengan pertanyaan diskusi / pilihan biner (untuk contrast_duo) atau ajakan ikuti seri berikutnya.';
 
-  const scriptPrompt = `Kamu adalah penulis skrip dokumenter pendek @catatancompany (gaya Modal Cerita × Tested for Creators).
+  const modeRule = contentMode === "micro_story"
+    ? `MODE MICRO-STORYTELLING (ala Pak Sutrisno & lewatmalam.id):
+- Mulai LANGSUNG di tengah konflik/kejadian (in-medias-res) dengan tokoh Indonesia biasa (contoh: Raka, Nadia, Pak Hendra).
+- Ada 1 detail spesifik/bukti (pesan WA, tanggal, email) + 1 PLOT TWIST tajam di baris 4-5!`
+    : contentMode === "contrast_duo"
+      ? `MODE DUAL-CARD CONTRAST (ala Dina vs Raka / Nara vs Dimas):
+- Bandingkan 2 orang Indonesia dengan kondisi awal sama persis (mis. sama-sama lulus baru / sama-sama 2 tahun kerja).
+- Tunjukkan 1 perbedaan keputusan kecil yang bikin hasilnya bertolak belakang, lalu tutup dengan pertanyaan biner ("Kamu lebih mirip X atau Y?").`
+      : `MODE EXPLAINER DATA / MITOS (ala Tested for Creators):
+- Bongkar 1 kesalahpahaman dunia kerja dengan kontras angka/fakta nyata (jangan mengarang survei palsu!).`;
+
+  const scriptPrompt = `Kamu adalah penulis skrip pendek @catatancompany (gaya Modal Cerita × Tested for Creators × Micro-Storytelling Indonesia).
 IDE PEMENANG:
+- Mode: ${contentMode}
 - Lensa: ${room?.winner?.lens}
 - Angle: ${room?.winner?.angle}
 - Hook: ${room?.winner?.hookLine}
 - Open loop: ${room?.winner?.openLoop}
 
-BAHAN RISET (DILARANG mengarang angka di luar ini!):
-${dataBlock || "Hindari angka persen survei palsu. Pakai fakta umum logis."}
+${modeRule}
+
+BAHAN RISET (DILARANG mengarang angka statistik di luar ini; untuk micro_story/contrast_duo boleh pakai cerita ilustratif realistis & tulis jujur di disclaimer):
+${dataBlock || "Hindari angka persen survei palsu. Pakai fakta umum logis atau ilustrasi fiktif realistis."}
 
 ATURAN KETAT:
-- Total 55-78 kata saja (~26-32 detik di 127 WPM).
+- Total 55-82 kata saja (~26-34 detik di 127 WPM).
 - Pecah jadi 5 baris pendek di "ttsLines" (semuanya speaker: "Narator", tenang, jujur, anti-guru!).
 - Kalimat pendek tajam + kontras spesifik.
 - HARAM kata esai/AI: "frustrasi", "tautan", "kompetensimu", "melainkan", "menggunakan", "sehingga", "di era", "Tahukah kamu", "Sering heran", "Pernah merasa", em-dash (—/–).
@@ -273,24 +293,38 @@ Kembalikan HANYA JSON valid:
   }
 
   // Stage 4: Visual Director (map script beats to Modal Cerita animated modules!)
+  const sceneGuide = contentMode === "micro_story"
+    ? `Utamakan kombinasi "story_beat" (boleh theme "flashback" untuk kilas balik!), "chat_thread" (bukti WA/email), dan "concept_card" untuk punchline twist!`
+    : contentMode === "contrast_duo"
+      ? `WAJIB masukkan minimal 1 "split_compare" (2 orang kondisi sama, hasil kontras), plus "chat_thread" atau "bar_compare" dan "concept_card"!`
+      : `Utamakan kombinasi "icon_grid", "window_typewriter", "node_diagram", atau "bar_compare"!`;
+
   const visualPrompt = `Kamu adalah Visual Director @catatancompany (gaya Modal Cerita HTML/CSS/SVG).
-Ubah naskah berikut menjadi tepat 4 scene berurutan dengan tipe berbeda-beda (variasikan tema: "light", "slate", "espresso").
+Mode episode ini: **${contentMode}**.
+${sceneGuide}
+Ubah naskah berikut menjadi tepat 4 scene berurutan dengan tipe berbeda-beda (variasikan tema: "light", "slate", "espresso", atau "flashback" khusus kilas balik cerita).
 Scene 1 WAJIB terbaca jelas di Frame 0 tanpa suara!
 
 NASKAH:
 ${(script.ttsLines || []).map((l, i) => `${i + 1}. ${l.text}`).join("\n")}
 
 PILIHAN TIPE SCENE:
-- "icon_grid": { "type": "icon_grid", "theme": "light|slate|espresso", "eyebrow": "...", "bigFrom": "...", "bigTo": "...", "unit": "...", "totalIcons": 20, "activeIcons": 3, "note": "..." }
-- "window_typewriter": { "type": "window_typewriter", "theme": "slate|espresso", "eyebrow": "...", "winTitle": "nama-file", "lines": [{ "text": "maks 24 char", "tag": "1 KATA", "tone": "bad|ok|warn" }], "footer": "..." }
-- "node_diagram": { "type": "node_diagram", "theme": "light|slate|espresso", "eyebrow": "...", "nodes": [{ "val": "maks 6 char", "label": "maks 30 char", "tone": "neutral|bad|ok" }], "note": "..." }
-- "bar_compare": { "type": "bar_compare", "theme": "light|slate|espresso", "eyebrow": "...", "bars": [{ "label": "maks 26 char", "valueText": "maks 8 char", "pct": 75, "tone": "bad|ok" }], "note": "..." }
-- "concept_card": { "type": "concept_card", "theme": "light|slate|espresso", "eyebrow": "...", "headline": "maks 52 char", "italicNote": "maks 40 char" }
+- "icon_grid": { "type": "icon_grid", "theme": "light|slate|espresso", "stickerPose": "explain|shock", "eyebrow": "...", "bigFrom": "...", "bigTo": "...", "unit": "...", "totalIcons": 20, "activeIcons": 3, "note": "..." }
+- "window_typewriter": { "type": "window_typewriter", "theme": "slate|espresso", "stickerPose": "skeptic", "eyebrow": "...", "winTitle": "nama-file", "lines": [{ "text": "maks 24 char", "tag": "1 KATA", "tone": "bad|ok|warn" }], "footer": "..." }
+- "node_diagram": { "type": "node_diagram", "theme": "light|slate|espresso", "stickerPose": "shock", "eyebrow": "...", "nodes": [{ "val": "maks 6 char", "label": "maks 30 char", "tone": "neutral|bad|ok" }], "note": "..." }
+- "bar_compare": { "type": "bar_compare", "theme": "light|slate|espresso", "stickerPose": "smirk", "eyebrow": "...", "bars": [{ "label": "maks 26 char", "valueText": "maks 8 char", "pct": 75, "tone": "bad|ok" }], "note": "..." }
+- "concept_card": { "type": "concept_card", "theme": "light|slate|espresso", "stickerPose": "smirk", "eyebrow": "...", "headline": "maks 52 char", "italicNote": "maks 40 char" }
+- "chat_thread": { "type": "chat_thread", "theme": "light|slate|espresso", "eyebrow": "...", "channel": "Grup Kantor / Email HR", "meta": "Ilustrasi", "messages": [{ "sender": "Nama", "side": "left|right", "tone": "normal|warn", "text": "maks 58 char", "time": "09.12" }], "note": "..." }
+- "split_compare": { "type": "split_compare", "theme": "light|slate|espresso", "eyebrow": "...", "left": { "name": "Budi", "tag": "OPSI A", "tone": "bad|good", "points": ["poin 1", "poin 2"], "result": "Hasil akhir" }, "right": { "name": "Sari", "tag": "OPSI B", "tone": "good|bad", "points": ["poin 1", "poin 2"], "result": "Hasil akhir" }, "note": "..." }
+- "story_beat": { "type": "story_beat", "theme": "espresso|slate|flashback|light", "eyebrow": "...", "stamp": "SENIN 09.12 / FLASHBACK", "quote": "maks 82 char", "speaker": "- Nama Peran", "note": "..." }
 
 Kembalikan HANYA JSON valid:
 { "scenes": [ ...4 scene objects... ] }`.trim();
 
   const vis = await callGeminiJson(visualPrompt, 0.72);
+  script.contentMode = contentMode;
+  // Opsi A: Sticker kartun HANYA muncul untuk episode explainer (storytelling/contrast tetap bersih ala Modal Cerita!)
+  script.showSticker = contentMode === "explainer";
   script.scenes = Array.isArray(vis?.scenes) && vis.scenes.length >= 2 ? vis.scenes.slice(0, 5) : getVerifiedDataPilot().scenes;
   script.captionLines = sanitizeCaption(script.captionLines || "");
   if (MONETIZE_MODE === "sell" && !/careerclarity-app\.vercel\.app/i.test(script.captionLines)) {
@@ -393,14 +427,23 @@ async function main() {
     const hasTts = !NO_TTS && !MOCK_DATA_REEL && Boolean(GEMINI_API_KEY);
     const speechDuration = hasTts
       ? await generateGeminiTts(script, voWav, GEMINI_API_KEY)
-      : Math.max(24, Math.min(34, (script.ttsLines || []).join(" ").split(/\s+/).length / 2.15 || 28));
+      : Math.max(24, Math.min(34, (script.ttsLines || []).map((l) => (typeof l === "string" ? l : l?.text || "")).join(" ").split(/\s+/).filter(Boolean).length / 2.15 || 28));
     const totalDuration = Number((speechDuration + 2.8).toFixed(2));
     const words = buildWordsTimeline(script, speechDuration);
 
     const pubAssets = path.join(REPO_ROOT, "public", "catatancompany");
     const avatarPath = path.join(pubAssets, "avatar.png");
+    const stickerDir = path.join(__dirname, "stickers");
+    const stickers = {};
+    for (const pose of ["explain", "skeptic", "shock", "smirk"]) {
+      const pPng = path.join(stickerDir, `${pose}.png`);
+      const pWebp = path.join(stickerDir, `${pose}.webp`);
+      if (fs.existsSync(pWebp)) stickers[pose] = `data:image/webp;base64,${fs.readFileSync(pWebp).toString("base64")}`;
+      else if (fs.existsSync(pPng)) stickers[pose] = `data:image/png;base64,${fs.readFileSync(pPng).toString("base64")}`;
+    }
     const assets = {
       avatar: fs.existsSync(avatarPath) ? `data:image/png;base64,${fs.readFileSync(avatarPath).toString("base64")}` : "",
+      stickers: Object.keys(stickers).length ? stickers : null,
     };
 
     const htmlPath = path.join(workDir, "scene.html");
@@ -448,7 +491,7 @@ async function main() {
         videoUrl: upData.publicUrl,
         r2Key: upData.r2Key,
         caption: script.captionLines,
-        hookTitle: `[editorial_story/${MONETIZE_MODE}] ${sanitizeNoDash(script.kicker || "STORY")}`,
+        hookTitle: `[${script.contentMode || "editorial_story"}/${MONETIZE_MODE}] ${sanitizeNoDash(script.kicker || "STORY")}`,
         segment: "editorial_growth",
         slot: SLOT,
       }),

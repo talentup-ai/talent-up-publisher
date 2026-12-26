@@ -153,6 +153,48 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#1F282E;font-fam
 .c-rule{width:140px;height:8px;background:#C96442;margin:34px auto;border-radius:999px}
 .c-head{font-size:62px;font-weight:900;line-height:1.18;letter-spacing:-.025em}
 .c-ital{font-family:Georgia,serif;font-style:italic;font-size:34px;opacity:.85;margin-top:20px}
+/* 6. CHAT THREAD (WA / Email / Slack Proof Insert — sadarin.id / lewatmalam.id style) */
+.chat-win{width:900px;border-radius:30px;border:3px solid rgba(30,30,30,.18);background:rgba(255,255,255,.55);padding:38px 34px;display:flex;flex-direction:column;gap:22px;box-shadow:0 22px 50px rgba(0,0,0,.18)}
+.t-slate .chat-win,.t-espresso .chat-win{background:rgba(15,20,24,.58);border-color:rgba(245,239,226,.16)}
+.chat-hdr{font-size:23px;font-weight:800;letter-spacing:.03em;opacity:.7;padding-bottom:14px;border-bottom:2px solid rgba(128,128,128,.22);display:flex;justify-content:space-between}
+.cb-row{display:flex;flex-direction:column;max-width:82%;opacity:0}
+.cb-row.l{align-self:flex-start;align-items:flex-start}
+.cb-row.r{align-self:flex-end;align-items:flex-end}
+.cb-who{font-size:20px;font-weight:800;margin-bottom:6px;opacity:.78}
+.cb-bub{padding:20px 26px;border-radius:22px;font-size:30px;font-weight:700;line-height:1.3;box-shadow:0 8px 20px rgba(0,0,0,.12)}
+.cb-row.l .cb-bub{background:#FFFFFF;color:#1E1E1E;border-bottom-left-radius:6px}
+.t-slate .cb-row.l .cb-bub,.t-espresso .cb-row.l .cb-bub{background:#2A343B;color:#F5EFE2}
+.cb-row.r .cb-bub{background:#267355;color:#FFFFFF;border-bottom-right-radius:6px}
+.cb-row.r.warn .cb-bub{background:#C96442;color:#FFFFFF}
+.cb-time{font-size:18px;opacity:.55;margin-top:6px}
+/* 7. SPLIT COMPARE (Dual-Card Contrast: Budi vs Sari — sadarin.id / Nara vs Dimas style) */
+.sp-wrap{width:940px;display:flex;align-items:stretch;gap:22px;position:relative}
+.sp-card{flex:1;border-radius:28px;padding:38px 28px;border:3.5px solid #1E1E1E;background:rgba(255,255,255,.72);color:#1E1E1E;display:flex;flex-direction:column;gap:20px;box-shadow:0 20px 44px rgba(0,0,0,.16);opacity:0}
+.t-slate .sp-card,.t-espresso .sp-card{background:rgba(24,30,34,.72);color:#F5EFE2;border-color:rgba(245,239,226,.2)}
+.sp-card.good{border-color:#267355}
+.sp-card.bad{border-color:#C96442}
+.sp-name{font-size:40px;font-weight:900;letter-spacing:-.02em}
+.sp-tag{align-self:flex-start;font-size:20px;font-weight:900;padding:7px 16px;border-radius:999px;background:#C96442;color:#FFF}
+.sp-card.good .sp-tag{background:#267355}
+.sp-list{display:flex;flex-direction:column;gap:14px;font-size:26px;font-weight:700;line-height:1.3}
+.sp-item{padding-left:20px;border-left:5px solid currentColor;opacity:.92}
+.sp-card.good .sp-item{border-left-color:#267355}.t-slate .sp-card.good .sp-item,.t-espresso .sp-card.good .sp-item,.t-flashback .sp-card.good .sp-item{border-left-color:#6ECF8E}
+.sp-card.bad .sp-item{border-left-color:#D97757}
+.sp-res{margin-top:auto;padding-top:18px;border-top:2px solid rgba(128,128,128,.24);font-size:28px;font-weight:900}
+.sp-card.good .sp-res{color:#267355}.t-slate .sp-card.good .sp-res,.t-espresso .sp-card.good .sp-res{color:#6ECF8E}
+.sp-card.bad .sp-res{color:#C96442}
+.sp-vs{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:68px;height:68px;border-radius:50%;background:#1E1E1E;color:#F5C542;border:4px solid #F5EFE2;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;z-index:5;box-shadow:0 10px 24px rgba(0,0,0,.35)}
+/* 8. STORY BEAT (In-Medias-Res / Desaturated Blue Flashback — yiqizx9ixcxf style) */
+.t-flashback{background:radial-gradient(circle at 50% 38%,#34465C 0%,#1F2C3D 68%,#131B26 100%);color:#E9F1FA}
+.sb-card{width:900px;border-radius:30px;padding:56px 50px;border:3px solid rgba(245,239,226,.22);background:rgba(16,20,24,.38);box-shadow:0 24px 56px rgba(0,0,0,.28);text-align:left;opacity:0}
+.t-light .sb-card{background:rgba(255,255,255,.58);border-color:rgba(30,30,30,.16);color:#1E1E1E}
+.sb-stamp{display:inline-block;font-family:"Courier New",Consolas,monospace;font-size:22px;font-weight:800;letter-spacing:.08em;padding:8px 18px;border-radius:8px;background:#D97757;color:#FFF;margin-bottom:28px}
+.t-flashback .sb-stamp{background:#6C9ED4;color:#0F1824}
+.sb-quote{font-family:Georgia,"Times New Roman",serif;font-size:50px;font-weight:700;line-height:1.28;letter-spacing:-.01em}
+.sb-speaker{margin-top:26px;font-size:25px;font-weight:800;opacity:.78}
+/* OPTIONAL CARTOON EXPLAINER STICKER (Explainer mode ONLY — Opsi A) */
+#sticker-wrap{position:absolute;bottom:296px;right:30px;width:248px;height:248px;z-index:55;pointer-events:none;opacity:0;transform-origin:50% 90%;filter:drop-shadow(0 16px 26px rgba(0,0,0,.32))}
+#sticker-img{width:100%;height:100%;object-fit:contain}
 /* Clean Editorial Captions */
 #cap-wrap{position:absolute;bottom:176px;left:58px;right:58px;display:flex;justify-content:center;z-index:60}
 #cap{background:rgba(20,22,24,.84);border:2px solid rgba(245,239,226,.18);border-radius:22px;padding:18px 34px;text-align:center;font-size:40px;font-weight:800;line-height:1.28;color:#F5EFE2;max-width:950px;box-shadow:0 14px 36px rgba(0,0,0,.24)}
@@ -164,7 +206,47 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:#1F282E;font-fam
 <div class="brand" id="hud-brand">${assets.avatar ? `<img src="${assets.avatar}" />` : ""}<span>@catatancompany</span></div>
 <div class="src-badge" id="hud-src">${esc((script.sourceBadge || "DATA & RISET").slice(0, 20).toUpperCase())}</div>
 ${scenes.map((sc, idx) => {
-  const theme = sc.theme === "slate" ? "t-slate" : sc.theme === "espresso" ? "t-espresso" : "t-light";
+  const theme = sc.theme === "flashback" ? "t-flashback" : sc.theme === "slate" ? "t-slate" : sc.theme === "espresso" ? "t-espresso" : "t-light";
+  if (sc.type === "chat_thread") {
+    const msgs = (sc.messages || []).slice(0, 4);
+    return `<section id="sc-${idx}" class="scene ${theme}">
+      <div class="eyebrow">${esc(sc.eyebrow || "Isi Pesan Asli")}</div>
+      <div class="chat-win">
+        <div class="chat-hdr"><span>${esc(sc.channel || "Grup Kantor")}</span><span>${esc(sc.meta || "Ilustrasi")}</span></div>
+        ${msgs.map((m, k) => `<div id="sc-${idx}-cm-${k}" class="cb-row ${m.side === "right" ? "r" : "l"} ${m.tone === "warn" ? "warn" : ""}">
+          ${m.sender ? `<div class="cb-who">${esc(m.sender)}</div>` : ""}
+          <div class="cb-bub">${esc(m.text || "")}</div>
+          ${m.time ? `<div class="cb-time">${esc(m.time)}</div>` : ""}
+        </div>`).join("")}
+      </div>
+      ${sc.note ? `<div class="scene-note">${esc(sc.note)}</div>` : ""}
+    </section>`;
+  }
+  if (sc.type === "split_compare") {
+    const L = sc.left || {}; const R = sc.right || {};
+    const side = (d, idSfx) => `<div id="sc-${idx}-sp-${idSfx}" class="sp-card ${d.tone === "good" ? "good" : "bad"}">
+      <div class="sp-tag">${esc(d.tag || (d.tone === "good" ? "HASIL A" : "HASIL B"))}</div>
+      <div class="sp-name">${esc(d.name || "Kandidat")}</div>
+      <div class="sp-list">${(d.points || []).slice(0, 3).map((pt) => `<div class="sp-item">${esc(pt)}</div>`).join("")}</div>
+      ${d.result ? `<div class="sp-res">${esc(d.result)}</div>` : ""}
+    </div>`;
+    return `<section id="sc-${idx}" class="scene ${theme}">
+      <div class="eyebrow">${esc(sc.eyebrow || "2 Orang, Kondisi Awal Sama")}</div>
+      <div class="sp-wrap">${side(L, "l")}<div class="sp-vs">VS</div>${side(R, "r")}</div>
+      ${sc.note ? `<div class="scene-note">${esc(sc.note)}</div>` : ""}
+    </section>`;
+  }
+  if (sc.type === "story_beat") {
+    return `<section id="sc-${idx}" class="scene ${theme}">
+      <div class="eyebrow">${esc(sc.eyebrow || "Di Balik Layar")}</div>
+      <div id="sc-${idx}-sb" class="sb-card">
+        <div class="sb-stamp">${esc(sc.stamp || "ADEGAN")}</div>
+        <div class="sb-quote">&ldquo;${esc(sc.quote || sc.headline || "")}&rdquo;</div>
+        ${sc.speaker ? `<div class="sb-speaker">${esc(sc.speaker)}</div>` : ""}
+      </div>
+      ${sc.note ? `<div class="scene-note">${esc(sc.note)}</div>` : ""}
+    </section>`;
+  }
   if (sc.type === "icon_grid") {
     const total = Math.max(10, Math.min(20, Number(sc.totalIcons) || 20));
     const active = Math.max(1, Math.min(total, Number(sc.activeIcons) || 2));
@@ -208,6 +290,7 @@ ${scenes.map((sc, idx) => {
     <div id="sc-${idx}-cc" class="c-card"><div class="c-head">${esc(sc.headline || "")}</div><div class="c-rule"></div><div class="c-ital">${esc(sc.italicNote || "")}</div></div>
   </section>`;
 }).join("")}
+<div id="sticker-wrap"><img id="sticker-img" alt="" /></div>
 <div id="cap-wrap"><div id="cap"></div></div>
 <div class="disc" id="hud-disc">${esc(script.disclaimer || "Catatan Company • Data nyata & ilustrasi edukasi")}</div>
 ${buildEndCardHtml(assets.avatar, endQ, monetizeMode)}
@@ -215,6 +298,8 @@ ${buildEndCardHtml(assets.avatar, endQ, monetizeMode)}
 <script>
 const WORDS=${safeJson(words)};const D=${duration.toFixed(3)};const SE=${speechEnd.toFixed(3)};
 const SCENES=${safeJson(scenes)};
+const STICKERS=${safeJson(assets.stickers || null)};
+const SHOW_STICKER=${JSON.stringify(Boolean(script.showSticker && assets.stickers && Object.keys(assets.stickers).length))};
 const CHUNKS=buildChunks(WORDS);
 ${CAPTION_JS}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -265,16 +350,47 @@ window.__setTime=function(t){
     }else if(sc.type==="bar_compare"){
       const bars=sc.bars||[];
       bars.forEach((b,k)=>{const bf=$("sc-"+i+"-bf-"+k);if(bf){bf.style.width=(clamp(Number(b.pct)||50,8,100)*eo((p-k*0.14)/0.28))+"%";}});
+    }else if(sc.type==="chat_thread"){
+      const msgs=sc.messages||[];
+      msgs.forEach((_,k)=>{const cm=$("sc-"+i+"-cm-"+k);if(cm){const km=eo((p-k*0.20)/0.10);cm.style.opacity=String(km);cm.style.transform="translateY("+((1-km)*22)+"px) scale("+(0.95+0.05*km)+")";}});
+    }else if(sc.type==="split_compare"){
+      const l=$("sc-"+i+"-sp-l"),r=$("sc-"+i+"-sp-r");
+      if(l){const kl=eo(p/0.14);l.style.opacity=String(kl);l.style.transform="translateX("+((1-kl)*-34)+"px)";}
+      if(r){const kr=eo((p-0.22)/0.14);r.style.opacity=String(kr);r.style.transform="translateX("+((1-kr)*34)+"px)";}
+    }else if(sc.type==="story_beat"){
+      const sb=$("sc-"+i+"-sb");if(sb){const ks=eo(p/0.16);sb.style.opacity=String(ks);sb.style.transform="translateY("+((1-ks)*26)+"px) scale("+(0.97+0.03*ks)+")";}
     }else{
       const cc=$("sc-"+i+"-cc");if(cc){const kc=eo(p/0.18);cc.style.transform="translateY("+((1-kc)*28)+"px) scale("+(0.95+0.05*kc)+")";}
     }
   });
   const actIdx=Math.min(n-1,Math.max(0,Math.floor(t/span)));
-  const actTheme=SCENES[actIdx]?.theme||"light";
+  const actSc=SCENES[actIdx]||{};
+  const actTheme=actSc.theme||"light";
   const disc=$("hud-disc");if(disc)disc.className="disc"+(actTheme==="light"?" on-light":"");
   const endOp=t>=SE?eo((t-SE)/0.35):0;
   const hudOp=String(1-endOp);
   ["hud-prog","hud-brand","hud-src","hud-disc"].forEach(id=>{const el=$(id);if(el)el.style.opacity=hudOp;});
+  // Optional animated cartoon meme-sticker narrator (Opsi A: explainer mode only!)
+  const sw=$("sticker-wrap"),si=$("sticker-img");
+  if(sw&&si){
+    if(SHOW_STICKER&&STICKERS&&t<SE){
+      const fallbackPose=actIdx===0?"explain":actSc.type==="window_typewriter"?"skeptic":actSc.type==="node_diagram"?"shock":"smirk";
+      const pose=actSc.stickerPose||fallbackPose;
+      const src=STICKERS[pose]||STICKERS.explain||Object.values(STICKERS)[0];
+      if(src&&si.getAttribute("src")!==src)si.setAttribute("src",src);
+      const localT=t-actIdx*span;
+      const pop=eo(localT/0.22);
+      const speaking=WORDS.some(w=>t>=w.start&&t<=w.end);
+      const bobY=speaking?Math.sin(t*13)*6:Math.sin(t*3)*2.5;
+      const tilt=speaking?Math.sin(t*6.5)*2.8:Math.sin(t*2)*1.0;
+      const sx=0.88+0.12*pop+(speaking?Math.sin(t*13)*0.015:0);
+      const sy=0.88+0.12*pop-(speaking?Math.sin(t*13)*0.015:0);
+      sw.style.opacity=String(clamp(pop*(1-endOp),0,1));
+      sw.style.transform="translateY("+bobY.toFixed(1)+"px) rotate("+tilt.toFixed(2)+"deg) scale("+sx.toFixed(3)+","+sy.toFixed(3)+")";
+    }else{
+      sw.style.opacity="0";
+    }
+  }
   renderCaption($("cap"),CHUNKS,t,SE);
   $("end-card").style.opacity=String(endOp);
 };
