@@ -230,16 +230,71 @@ function safeUnicode(input: string): string {
   return input.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
 }
 
+const THREADS_SLOP_PATTERNS: Array<{ label: string; re: RegExp }> = [
+  { label: 'kata baku "tidak" (pakai nggak/ga/gak)', re: /\btidak\b/i },
+  { label: 'kata baku "pekerjaan" (pakai kerjaan)', re: /\bpekerjaan\b/i },
+  { label: 'kata baku "setiap" (pakai tiap)', re: /\bsetiap\b/i },
+  { label: 'kata kaku "saja" (pakai aja)', re: /\bsaja\b/i },
+  { label: 'kata esai "demi" / "sehingga" / "melainkan" / "menggunakan"', re: /\b(sehingga|melainkan|menggunakan|hal tersebut|oleh karena itu)\b/i },
+  { label: 'hiperbola AI ("paling nyata", "pura-pura pingsan", "fakta pahit", "realita pahit")', re: /(paling nyata|pura[- ]?pura pingsan|fakta pahit|realita pahit|ujian mental paling|kunci utamanya)/i },
+  { label: 'penutup template AI ("juga tidak", "bagaimana menurutmu", "apa pendapatmu")', re: /(juga tidak\??|bagaimana menurutmu|apa pendapatmu|apakah kamu pernah)\s*$/i },
+  { label: 'kata ulang tanpa tanda hubung ("pura pura", "tiba tiba", dll.)', re: /\b(pura pura|tiba tiba|diam diam|pelan pelan|buru buru|rata rata|lama lama|hati hati|masing masing|sehari hari|lihat lihat|jalan jalan|tanya tanya)\b/i },
+];
+
+export function detectThreadsAiSlop(messages: string[]): string[] {
+  const joined = messages.join("\n\n");
+  const issues: string[] = [];
+  for (const p of THREADS_SLOP_PATTERNS) {
+    if (p.re.test(joined)) issues.push(p.label);
+  }
+  const hasKalian = /\bkalian\b/i.test(joined);
+  const hasKamu = /\bkamu\b/i.test(joined);
+  if (hasKalian && hasKamu) {
+    issues.push('campur sapaan "kalian" dan "kamu" dalam 1 post');
+  }
+  // Cek baris hook pertama tidak kepanjangan (> 16 kata)
+  const firstPara = (messages[0] || "").split(/\n+/)[0]?.trim() || "";
+  const firstWords = firstPara.split(/\s+/).filter(Boolean).length;
+  if (firstWords > 16) {
+    issues.push(`hook baris 1 kepanjangan (${firstWords} kata, ideal maks 14 kata)`);
+  }
+  // Cek kalimat tanya terakhir punya tanda "?"
+  const lastMsg = (messages[messages.length - 1] || "").trim();
+  const lastLine = lastMsg.split(/\n+/).pop()?.trim() || "";
+  if (/^(pernah|kalian|kamu|gimana|kenapa|lebih pilih|mending)\b/i.test(lastLine) && !/[?]$/.test(lastLine) && !/https?:\/\//i.test(lastLine)) {
+    issues.push('kalimat tanya penutup tanpa tanda "?"');
+  }
+  return issues;
+}
+
+const REDUPLICATION_FIXES: Array<[RegExp, string]> = [
+  [/\bpura pura\b/gi, "pura-pura"],
+  [/\btiba tiba\b/gi, "tiba-tiba"],
+  [/\bdiam diam\b/gi, "diam-diam"],
+  [/\bpelan pelan\b/gi, "pelan-pelan"],
+  [/\bburu buru\b/gi, "buru-buru"],
+  [/\brata rata\b/gi, "rata-rata"],
+  [/\blama lama\b/gi, "lama-lama"],
+  [/\bhati hati\b/gi, "hati-hati"],
+  [/\bmasing masing\b/gi, "masing-masing"],
+  [/\bsehari hari\b/gi, "sehari-hari"],
+  [/\blihat lihatan\b/gi, "lihat-lihatan"],
+  [/\btanya tanya\b/gi, "tanya-tanya"],
+];
+
 function sanitizePostText(raw: string, maxChars = 480): string {
-  const cleaned = safeUnicode(raw)
+  let cleaned = safeUnicode(raw)
     .replace(/\u2014|\u2013/g, ",")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/__([^_]+)__/g, "$1")
     .replace(/\*([^*\n]+)\*/g, "$1")
     .replace(/\b(komen|komentar|share|bagikan)\b/gi, (m) =>
       m.toLowerCase() === "share" || m.toLowerCase() === "bagikan" ? "kirim" : "tulis"
-    )
-    .trim();
+    );
+  for (const [re, rep] of REDUPLICATION_FIXES) {
+    cleaned = cleaned.replace(re, rep);
+  }
+  cleaned = cleaned.trim();
   const chars = Array.from(cleaned);
   if (chars.length <= maxChars) return cleaned;
   return `${chars.slice(0, maxChars - 1).join("").trim()}…`;
@@ -571,18 +626,23 @@ DAFTAR POST TERAKHIR (JANGAN ULANGI TOPIK/KALIMAT YANG MIRIP):
 ${recentHooksBlock || "- Belum ada."}
 
 ATURAN GAYA & FORMAT WAJIB (SANGAT PENTING):
-1. Bahasa Indonesia ngobrol sehari-hari yang tajam, lugas, seperti orang dalam HR/dunia kerja (pakai "kamu", "kita", "nggak"/"ga", "udah", "dapet", "jobseeker", "apply").
-2. SUDUT SOLUSI & FAKTA NYATA: utamakan sudut solusi bagi pembaca yang mencari jalan keluar (bukan cuma menakut-nakuti masalah). DILARANG mengarang angka statistik, persentase, atau testimoni palsu.
-3. FORMAT SCANNABLE THREADS: WAJIB pecah teks jadi 3-4 paragraf pendek (1-2 kalimat per paragraf) yang dipisah baris kosong (\\n\\n). DILARANG menulis 1 blok paragraf panjang.
-4. ATURAN HOOK 0,4 DETIK (ANTI-TEMPLATE): Baris PERTAMA sebelum \\n\\n WAJIB pendek tajam (maks 10-14 kata) dan langsung memicu rasa penasaran atau kontra-arus sehat (Salmon Effect, contoh pemicu: "underrated", "overrated", atau pernyataan berani yang realistis). DILARANG membuka dengan "Sering heran...", "Pernah merasa...", "Pernah nggak...", "Banyak orang...", "Tahukah kamu...", atau listicle basi ("3 tips...", "3 rekomendasi...", "5 cara...", "5 kesalahan...").
-5. LINK HANYA DI REPLY: Post pertama (messages[0]) WAJIB 100% bebas URL agar jangkauan Threads maksimal.
-6. ANGKA & AKURASI HR: Tulis angka pakai digit natural (contoh: "10 MB", "2 MB", "2 minggu", "3 detik", BUKAN "sepuluh megabyte"). Pastikan fakta HR realistis (jangan klaim lebay yang gampang dibantah praktisi HR seperti "ATS pusing").
-7. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
-8. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
-9. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y").
-10. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
-11. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
-12. Panjang setiap pesan di array "messages" maksimal 460 karakter.
+1. Bahasa Indonesia ngobrol asli (seperti ngetik di Threads ke teman kerja): pakai "nggak"/"ga", "aja", "kerjaan", "tiap", "udah", "dapet", "pengin", "resign", "bos lama". HINDARI kata baku kaku ("tidak", "saja", "pekerjaan", "setiap", "demi", "sehingga", "melainkan").
+2. KONSISTEN SAPAAN: pilih SATU sapaan saja dalam 1 post (mis. "kamu" atau "kita"), JANGAN lompat dari "kalian" ke "kita".
+3. TANPA HIPERBOLA AI: dilarang drama lebay seperti "ujian mental paling nyata", "pura-pura pingsan", "fakta pahit". Pakai reaksi manusia normal ("pura-pura nggak kenal", "senyum tipis", "langsung pasang muka sibuk").
+4. CONTOH SUARA PEMILIK AKUN (TIRU RASA BAHASANYA, BUKAN TOPIKNYA):
+   - KAKU (AI, HINDARI): "Ketemu mantan atasan toxic di gedung kantor baru itu ujian mental paling nyata. Pas mata kalian tidak sengaja ketemu di lift, rasanya mau pura pura pingsan saja. Padahal kita sudah resmi resign dan pindah demi lingkungan yang lebih sehat."
+   - NATURAL (BENAR): "Ketemu mantan atasan toxic di gedung kantor baru itu ujian mental banget.\\n\\nPas mata nggak sengaja lihat-lihatan di lift, rasanya pengin pura-pura nggak kenal aja. Padahal udah resign dan pindah ke tempat yang lebih sehat."
+5. SUDUT SOLUSI & FAKTA NYATA: utamakan sudut solusi atau observasi manusiawi nyata. DILARANG mengarang angka statistik, persentase, atau testimoni palsu.
+6. FORMAT SCANNABLE THREADS: WAJIB pecah teks jadi 3-4 paragraf pendek (1-2 kalimat per paragraf) yang dipisah baris kosong (\\n\\n). DILARANG menulis 1 blok paragraf panjang.
+7. ATURAN HOOK 0,4 DETIK (ANTI-TEMPLATE): Baris PERTAMA sebelum \\n\\n WAJIB pendek tajam (maks 10-14 kata) dan langsung memicu rasa penasaran atau kontra-arus sehat (Salmon Effect, contoh pemicu: "underrated", "overrated", atau pernyataan berani yang realistis). DILARANG membuka dengan "Sering heran...", "Pernah merasa...", "Pernah nggak...", "Banyak orang...", "Tahukah kamu...", atau listicle basi ("3 tips...", "3 rekomendasi...", "5 cara...", "5 kesalahan...").
+8. LINK HANYA DI REPLY: Post pertama (messages[0]) WAJIB 100% bebas URL agar jangkauan Threads maksimal.
+9. ANGKA & TANDA BACA: Tulis angka pakai digit natural ("10 MB", "2 MB", "2 minggu", "3 detik"). WAJIB pakai tanda hubung biasa (-) pada kata ulang Indonesia ("pura-pura", "tiba-tiba", "diam-diam", "lihat-lihatan") dan tanda tanya (?) di akhir kalimat tanya.
+10. HARAM pakai em-dash (—) atau en-dash (–). Pakai koma atau kalimat pendek saja.
+11. HARAM pakai Markdown bold (**teks**) atau italic (*teks*).
+12. HARAM klise AI ("Di era yang serba cepat", "Buka potensimu", "Solusi terbaik", "Game-changer", "Mari kita", "Ingatlah", "Bukan cuma X, tapi Y", "juga tidak").
+13. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
+14. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
+15. Panjang setiap pesan di array "messages" maksimal 460 karakter.
 
 Kembalikan HANYA JSON valid dengan format:
 {
@@ -604,13 +664,50 @@ Kembalikan HANYA JSON valid dengan format:
     messages?: string[];
   }>(prompt);
 
-  const rawMessages = (parsed.messages ?? [])
+  let rawMessages = (parsed.messages ?? [])
     .map((m) => sanitizePostText(String(m || ""), 475))
     .filter(Boolean)
     .slice(0, 4);
 
   if (rawMessages.length === 0) {
     throw new Error("Gemini tidak mengembalikan teks post yang valid.");
+  }
+
+  // Humanizer rewrite gate: tangkap AI-slop, kata baku kaku, hiperbola lebay, & hook kepanjangan sebelum tayang!
+  const slopIssues = detectThreadsAiSlop(rawMessages);
+  if (slopIssues.length > 0) {
+    try {
+      const rewritePrompt = `
+Tulis ulang draf Threads @catatancompany berikut agar terdengar 100% seperti orang Indonesia asli yang lagi ngobrol santai di Threads (BUKAN AI / bukan terjemahan bahasa Inggris).
+
+MASALAH YANG HARUS DIPERBAIKI:
+${slopIssues.map((s) => `- ${s}`).join("\n")}
+
+DRAF ASLI:
+${JSON.stringify(rawMessages)}
+
+ATURAN WAJIB:
+- Pertahankan inti makna, fakta, dan URL (jika ada di pesan ke-2).
+- Ganti "tidak"->"nggak/ga", "saja"->"aja", "pekerjaan"->"kerjaan", "setiap"->"tiap".
+- Buang hiperbola kartun ("paling nyata", "pura-pura pingsan") -> ganti reaksi manusia wajar.
+- Pakai tanda hubung normal "-" untuk kata ulang ("pura-pura", "tiba-tiba", "diam-diam").
+- Baris pertama maks 12-14 kata. Pakai "?" di akhir pertanyaan.
+- Tetap pisah paragraf pendek dengan \\n\\n, tanpa em-dash, tanpa markdown bold/italic, tanpa "komen/share/bagikan".
+
+Kembalikan HANYA JSON valid:
+{ "messages": ["..."] }
+`.trim();
+      const rewritten = await callGeminiJson<{ messages?: string[] }>(rewritePrompt);
+      const cleanRewritten = (rewritten.messages ?? [])
+        .map((m) => sanitizePostText(String(m || ""), 475))
+        .filter(Boolean)
+        .slice(0, 4);
+      if (cleanRewritten.length > 0) {
+        rawMessages = cleanRewritten;
+      }
+    } catch {
+      // Non-blocking fallback ke hasil awal yang sudah di-sanitize
+    }
   }
 
   const messages = enforceReplyOnlyLinks(rawMessages);
