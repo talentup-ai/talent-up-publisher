@@ -102,18 +102,28 @@ async function publishThreadsContainer(
   accessToken: string,
   creationId: string
 ): Promise<string> {
-  const pubRes = await fetch(`${THREADS_BASE}/${userId}/threads_publish`, {
-    method: "POST",
-    body: new URLSearchParams({
-      creation_id: creationId,
-      access_token: accessToken,
-    }),
-  });
-  const pubData = (await pubRes.json()) as { id?: string; error?: { message?: string } };
-  if (!pubRes.ok || !pubData.id) {
-    throw new Error(`Threads publish gagal: ${pubData.error?.message || pubRes.statusText}`);
+  let lastError = "Threads publish gagal.";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const pubRes = await fetch(`${THREADS_BASE}/${userId}/threads_publish`, {
+      method: "POST",
+      body: new URLSearchParams({
+        creation_id: creationId,
+        access_token: accessToken,
+      }),
+    });
+    const pubData = (await pubRes.json()) as { id?: string; error?: { message?: string } };
+    if (pubRes.ok && pubData.id) {
+      return pubData.id;
+    }
+    const msg = pubData.error?.message || pubRes.statusText;
+    lastError = `Threads publish gagal: ${msg}`;
+    if (attempt === 0 && msg.toLowerCase().includes("unknown error")) {
+      await sleep(1500);
+      continue;
+    }
+    throw new Error(lastError);
   }
-  return pubData.id;
+  throw new Error(lastError);
 }
 
 async function createAndPublishContainer(params: {

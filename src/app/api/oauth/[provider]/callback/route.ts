@@ -200,7 +200,7 @@ export async function GET(
           const fbLower = fbPageName.toLowerCase();
           if (igLower.includes("talent_up") || (igLower && !igLower.includes("catatan") && !fbLower.includes("catatan"))) {
             throw new Error(
-              `Salah akun terdeteksi (${accountName})! Pastikan saat login OAuth kamu HANYA mencentang Page "Catatan Company" & IG "@catatancompany" (jangan centang Talent Up).`
+              `Page "Catatan Company" / IG "@catatancompany" belum terdeteksi (${accountName}). Pastikan saat login OAuth kamu mencentang Page "Catatan Company" & IG "@catatancompany" (dan biarkan Talent Up tetap tercentang juga).`
             );
           }
           if (!igUserId) {
@@ -223,6 +223,49 @@ export async function GET(
             ig_username: igUsername,
           },
         });
+
+        // Jika di popup izin Facebook kedua aset (Talent Up & Catatan Company) dicentang bersamaan,
+        // sinkronkan token baru ke pasangan row lainnya agar izin tidak pernah saling mencabut.
+        const otherProvider = targetMetaProvider === "meta" ? "meta_catatancompany" : "meta";
+        const otherPage =
+          targetMetaProvider === "meta"
+            ? pages.find(isCatatanPage)
+            : pages.find(
+                (p) =>
+                  !isCatatanPage(p) &&
+                  (p.instagram_business_account?.id || p.connected_instagram_account?.id)
+              ) || pages.find(isMainTalentUpPage);
+
+        if (otherPage && otherPage.id !== fbPageId) {
+          const otherIgId =
+            otherPage.instagram_business_account?.id ??
+            otherPage.connected_instagram_account?.id ??
+            "";
+          const otherIgUser =
+            otherPage.instagram_business_account?.username ??
+            otherPage.connected_instagram_account?.username ??
+            "";
+          const otherAccountName =
+            [
+              otherIgUser ? `IG @${otherIgUser}` : otherIgId ? `IG #${otherIgId}` : null,
+              otherPage.name ? `FB ${otherPage.name}` : null,
+            ]
+              .filter(Boolean)
+              .join(" • ") || "Meta Connected";
+          await saveOAuthToken({
+            provider: otherProvider,
+            accessToken: finalToken,
+            expiresAt,
+            accountName: otherAccountName,
+            metadata: {
+              fb_page_id: otherPage.id,
+              fb_page_name: otherPage.name,
+              fb_page_token_enc: otherPage.access_token ? encryptSecret(otherPage.access_token) : "",
+              ig_user_id: otherIgId,
+              ig_username: otherIgUser,
+            },
+          });
+        }
         break;
       }
 
