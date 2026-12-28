@@ -555,7 +555,7 @@ export async function publishThreadsPost(input: PublishInput): Promise<PublishRe
 
       if (!alreadyReady) {
         let ready = false;
-        for (let i = 0; i < 14; i++) {
+        for (let i = 0; i < 8; i++) {
           await sleep(2500);
           const statusRes = await fetch(
             `${THREADS_BASE}/${creationId}?fields=status,error_message&access_token=${encodeURIComponent(

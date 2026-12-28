@@ -19,12 +19,12 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
 
     const staleLockBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-    const retrySince = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const retrySince = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
     // Ambil job jatuh tempo (scheduled_at <= now):
     // - status queued
     // - status processing yang macet >10 menit (mis. timeout Vercel)
-    // - status failed karena IG/Threads masih transcoding ("masih memproses") dalam 48 jam terakhir
+    // - status failed karena IG/Threads masih transcoding ("masih memproses") dalam 7 hari terakhir
     const { data: dueJobs, error } = await sb
       .from("platform_jobs")
       .select("id, platform, scheduled_at")
@@ -48,11 +48,14 @@ export async function POST(request: Request) {
     const articleJobs = jobs.filter((j) => j.platform === "portfolio_article");
 
     const startedAt = Date.now();
-    // Jalankan seluruh job sosial media secara paralel agar semua platform langsung terproses
-    // dalam 1 kali cron run (tidak tertahan berurutan hingga dini hari).
+    // Jalankan seluruh job sosial media secara paralel dengan batas waktu 42 detik
+    // agar tidak pernah kena 504 FUNCTION_INVOCATION_TIMEOUT (60 detik Vercel Hobby).
     const socialOutcomes = await Promise.allSettled(
       socialJobs.map(async (job) => {
-        const outcome = await executePlatformJob(job.id);
+        const outcome = await executePlatformJob(job.id, {
+          timeoutMs: 42_000,
+          requeueOnTimeout: true,
+        });
         return { ...outcome, platform: job.platform };
       })
     );
@@ -69,12 +72,16 @@ export async function POST(request: Request) {
           }
     );
 
-    // Jalankan portfolio_article setelah job sosial selesai agar social_links terisi
+    // Jalankan portfolio_article dengan sisa anggaran hingga 50 detik
     for (const job of articleJobs) {
-      if (Date.now() - startedAt > 45_000) {
+      const remainingMs = 50_000 - (Date.now() - startedAt);
+      if (remainingMs < 5_000) {
         break;
       }
-      const outcome = await executePlatformJob(job.id);
+      const outcome = await executePlatformJob(job.id, {
+        timeoutMs: remainingMs,
+        requeueOnTimeout: true,
+      });
       results.push({ ...outcome, platform: job.platform });
     }
 

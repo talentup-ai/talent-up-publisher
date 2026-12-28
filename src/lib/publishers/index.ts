@@ -14,6 +14,13 @@ import { publishPortfolioArticle, syncPortfolioSocialLinksIfPublished } from "./
 
 const TERMINAL_SUCCESS_STATUSES = new Set(["published", "scheduled_native", "sent_to_draft"]);
 
+export class CronTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CronTimeoutError";
+  }
+}
+
 export async function cleanupR2IfPostComplete(postId: string): Promise<boolean> {
   const sb = getSupabaseAdmin();
   const { data: post } = await sb.from("posts").select("*").eq("id", postId).single();
@@ -46,7 +53,11 @@ export async function cleanupR2IfPostComplete(postId: string): Promise<boolean> 
 
 export async function executePlatformJob(
   jobId: string,
-  options?: { allowResyncPublished?: boolean }
+  options?: {
+    allowResyncPublished?: boolean;
+    timeoutMs?: number;
+    requeueOnTimeout?: boolean;
+  }
 ): Promise<{
   ok: boolean;
   jobId: string;
@@ -102,41 +113,60 @@ export async function executePlatformJob(
   const input = { post, job, settings, caption, title };
 
   try {
-    let result: PublishResult;
     const isImagePost = post.post_type === "image";
-    switch (job.platform) {
-      case "instagram":
-        result = isImagePost
-          ? await publishInstagramImageOrCarousel(input)
-          : await publishInstagramReel(input);
-        break;
-      case "instagram_trial":
-        if (isImagePost) {
-          throw new Error("Instagram Trial Reels hanya mendukung konten video Reels.");
-        }
-        result = await publishInstagramReel(input);
-        break;
-      case "facebook":
-        result = isImagePost
-          ? await publishFacebookPhotoOrMulti(input)
-          : await publishFacebookReel(input);
-        break;
-      case "linkedin":
-        result = await publishLinkedInVideo(input);
-        break;
-      case "tiktok":
-        result = isImagePost
-          ? await publishTikTokPhoto(input)
-          : await publishTikTokVideo(input);
-        break;
-      case "threads":
-        result = await publishThreadsPost(input);
-        break;
-      case "portfolio_article":
-        result = await publishPortfolioArticle(input);
-        break;
-      default:
-        throw new Error(`Platform tidak dikenal: ${job.platform}`);
+    const runPublisher = async (): Promise<PublishResult> => {
+      switch (job.platform) {
+        case "instagram":
+          return isImagePost
+            ? await publishInstagramImageOrCarousel(input)
+            : await publishInstagramReel(input);
+        case "instagram_trial":
+          if (isImagePost) {
+            throw new Error("Instagram Trial Reels hanya mendukung konten video Reels.");
+          }
+          return await publishInstagramReel(input);
+        case "facebook":
+          return isImagePost
+            ? await publishFacebookPhotoOrMulti(input)
+            : await publishFacebookReel(input);
+        case "linkedin":
+          return await publishLinkedInVideo(input);
+        case "tiktok":
+          return isImagePost
+            ? await publishTikTokPhoto(input)
+            : await publishTikTokVideo(input);
+        case "threads":
+          return await publishThreadsPost(input);
+        case "portfolio_article":
+          return await publishPortfolioArticle(input);
+        default:
+          throw new Error(`Platform tidak dikenal: ${job.platform}`);
+      }
+    };
+
+    let result: PublishResult;
+    if (options?.timeoutMs && options.timeoutMs > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        result = await Promise.race([
+          runPublisher(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(
+                new CronTimeoutError(
+                  `Job ${job.platform} melewati batas waktu cron (${Math.round(
+                    options.timeoutMs! / 1000
+                  )}d). Dijadwalkan ulang otomatis.`
+                )
+              );
+            }, options.timeoutMs);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    } else {
+      result = await runPublisher();
     }
 
     await sb
@@ -162,16 +192,21 @@ export async function executePlatformJob(
     return { ok: true, jobId, status: result.status };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const isTemporary =
+      err instanceof CronTimeoutError ||
+      message.toLowerCase().includes("masih memproses");
+    const shouldRequeue = Boolean(options?.requeueOnTimeout && isTemporary);
+
     await sb
       .from("platform_jobs")
       .update({
-        status: "failed",
+        status: shouldRequeue ? "queued" : "failed",
         error_message: message,
         locked_at: null,
         updated_at: new Date().toISOString(),
       })
       .eq("id", jobId);
 
-    return { ok: false, jobId, status: "failed", error: message };
+    return { ok: false, jobId, status: shouldRequeue ? "queued" : "failed", error: message };
   }
 }

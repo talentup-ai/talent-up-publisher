@@ -383,9 +383,9 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
     await sb.from("platform_jobs").update({ external_id: creationId }).eq("id", input.job.id);
   }
 
-  // 2. Polling cepat sampai video selesai diproses Meta (maks ~35s agar aman di batas 60s Vercel)
+  // 2. Polling cepat sampai video selesai diproses Meta (maks ~20s agar aman di batas 42s/60s Vercel)
   let ready = false;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 8; i++) {
     const statusRes = await fetch(
       `${GRAPH_BASE}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(userAccessToken)}`
     );
