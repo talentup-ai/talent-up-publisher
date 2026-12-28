@@ -582,7 +582,18 @@ export async function publishThreadsPost(input: PublishInput): Promise<PublishRe
         }
       }
 
-      rootId = await publishThreadsContainer(threadsUserId, token.accessToken, creationId);
+      try {
+        rootId = await publishThreadsContainer(threadsUserId, token.accessToken, creationId);
+      } catch (pubErr) {
+        const pubMsg = pubErr instanceof Error ? pubErr.message : String(pubErr);
+        if (
+          pubMsg.toLowerCase().includes("does not exist") ||
+          pubMsg.toLowerCase().includes("expired")
+        ) {
+          await sb.from("platform_jobs").update({ external_id: null }).eq("id", input.job.id);
+        }
+        throw pubErr;
+      }
     } else {
       // Publish utas pertama (root post — TEXT atau IMAGE)
       rootId = await createAndPublishContainer({
