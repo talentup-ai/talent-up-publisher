@@ -2,8 +2,8 @@ name: Talent Up Scheduled Publisher
 
 on:
   schedule:
-    # Jalan otomatis setiap 15 menit (24/7 gratis, tanpa VPS)
-    - cron: "*/15 * * * *"
+    # Jalan otomatis setiap 30 menit (24/7 gratis, aman di bawah 2.000 menit/bulan GitHub Free private repo)
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 jobs:

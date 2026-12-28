@@ -101,7 +101,7 @@ export async function POST(request: Request) {
       ).catch(() => {});
     }
 
-    // Pengingat harian H-7 token OAuth (jalan 1x/hari di slot 09:00-09:14 WIB)
+    // Pengingat harian H-7 token OAuth (jalan 1x/hari di slot 09:00-09:29 WIB)
     const wibParts = new Intl.DateTimeFormat("en-GB", {
       timeZone: "Asia/Jakarta",
       hour: "2-digit",
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
     }).formatToParts(new Date());
     const wibHour = Number(wibParts.find((p) => p.type === "hour")?.value ?? -1);
     const wibMin = Number(wibParts.find((p) => p.type === "minute")?.value ?? -1);
-    if (wibHour === 9 && wibMin < 15) {
+    if (wibHour === 9 && wibMin < 30) {
       const warnCutoff = Date.now() + 7 * 24 * 60 * 60 * 1000;
       const { data: tokens } = await sb
         .from("oauth_tokens")
