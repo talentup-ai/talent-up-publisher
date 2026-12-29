@@ -385,6 +385,7 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
 
   // 2. Polling cepat sampai video selesai diproses Meta (maks ~20s agar aman di batas 42s/60s Vercel)
   let ready = false;
+  let lastStatusCode = "UNKNOWN";
   for (let i = 0; i < 8; i++) {
     const statusRes = await fetch(
       `${GRAPH_BASE}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(userAccessToken)}`
@@ -394,6 +395,14 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
       status?: string;
       error?: { message?: string };
     };
+    if (!statusRes.ok || statusData.error?.message) {
+      throw new Error(
+        `Instagram cek status gagal (${creationId}): ${statusData.error?.message || statusRes.statusText}`
+      );
+    }
+    if (statusData.status_code) {
+      lastStatusCode = statusData.status_code;
+    }
     if (statusData.status_code === "FINISHED") {
       ready = true;
       break;
@@ -408,7 +417,7 @@ export async function publishInstagramReel(input: PublishInput): Promise<Publish
 
   if (!ready) {
     throw new Error(
-      "Instagram masih memproses video di server Meta. Klik Retry dalam 30 detik untuk langsung publish (tanpa upload ulang)."
+      `Instagram masih memproses video di server Meta (status: ${lastStatusCode}). Klik Retry dalam 30 detik untuk langsung publish (tanpa upload ulang).`
     );
   }
 
