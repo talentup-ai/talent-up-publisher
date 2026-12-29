@@ -598,7 +598,8 @@ export async function publishThreadsPost(input: PublishInput): Promise<PublishRe
         const pubMsg = pubErr instanceof Error ? pubErr.message : String(pubErr);
         if (
           pubMsg.toLowerCase().includes("does not exist") ||
-          pubMsg.toLowerCase().includes("expired")
+          pubMsg.toLowerCase().includes("expired") ||
+          pubMsg.toLowerCase().includes("unknown error")
         ) {
           await sb.from("platform_jobs").update({ external_id: null }).eq("id", input.job.id);
         }
