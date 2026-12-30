@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthenticated, verifyCronSecret } from "@/lib/auth";
 import { publishLinkedInTextPost } from "@/lib/publishers/linkedin";
 import { publishThreadsChain } from "@/lib/publishers/threads";
-import { getSupabaseAdmin } from "@/lib/supabase";
+import { getDecryptedOAuthToken, getSupabaseAdmin } from "@/lib/supabase";
 import {
   determineCtaMode,
   fetchCareerNewsCandidates,
@@ -58,7 +58,17 @@ export async function POST(request: Request) {
       todayLabel,
     });
 
-    const published = await publishThreadsChain([digest.rootHook, ...digest.replies]);
+    const threadsToken = await getDecryptedOAuthToken("threads");
+    let published: { rootId: string | null; permalink: string | null } = {
+      rootId: null,
+      permalink: null,
+    };
+    const threadsSkipped = !threadsToken;
+
+    if (!threadsSkipped) {
+      const res = await publishThreadsChain([digest.rootHook, ...digest.replies]);
+      published = { rootId: res.rootId, permalink: res.permalink ?? null };
+    }
 
     // Cross-post non-blocking ke LinkedIn (keyword "thread"/"threads" otomatis diganti "LinkedIn")
     let linkedinResult:
@@ -81,13 +91,13 @@ export async function POST(request: Request) {
         digest_date: digestDate,
         cta_mode: ctaMode,
         root_thread_id: published.rootId,
-        permalink: published.permalink ?? null,
+        permalink: published.permalink,
         root_text: digest.rootHook,
         replies_json: digest.replies,
         source_links: candidates.map((c) => c.link),
         source_titles: candidates.map((c) => c.title),
         status: "published",
-        error_message: null,
+        error_message: threadsSkipped ? "Threads @nugrohoamdal diputus/pause (LinkedIn tetap jalan)." : null,
       },
       { onConflict: "digest_date" }
     );
@@ -103,8 +113,9 @@ export async function POST(request: Request) {
       usedFallbackEvergreen: digest.usedFallbackEvergreen,
       newsCount: candidates.length,
       replyCount: digest.replies.length,
+      threadsSkipped,
       rootThreadId: published.rootId,
-      permalink: published.permalink ?? null,
+      permalink: published.permalink,
       linkedin: linkedinResult,
     });
   } catch (err) {
