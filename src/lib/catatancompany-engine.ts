@@ -1636,62 +1636,77 @@ async function collectPendingCommentCandidates(
   let readError: string | null = null;
   const maxSensitive = options.maxSensitiveAlerts ?? 0;
 
-  for (const post of posts) {
-    if (candidates.length >= options.maxCandidates || !post.rootId) continue;
-    let items;
-    try {
-      items = await fetchThreadsConversation(post.rootId, "threads_catatancompany", {
-        strict: true,
-        limit: 50,
-      });
-    } catch (err) {
-      if (!readError) readError = formatReplyPermissionHint(err);
-      if (err instanceof ThreadsReplyApiError && err.isPermissionError) {
-        break;
-      }
-      continue;
-    }
-
-    // Ground truth dari /conversation: kumpulkan semua parent comment ID yang sudah dibalas akun sendiri
-    const repliedByMeToIds = new Set(
-      items.filter((i) => i.isOwnedByMe && i.repliedToId).map((i) => i.repliedToId!)
+  const validPosts = posts.filter((p) => Boolean(p.rootId));
+  let stopForPermission = false;
+  for (let i = 0; i < validPosts.length && !stopForPermission; i += 5) {
+    if (candidates.length >= options.maxCandidates) break;
+    const chunk = validPosts.slice(i, i + 5);
+    const settled = await Promise.all(
+      chunk.map(async (post) => {
+        try {
+          const items = await fetchThreadsConversation(post.rootId, "threads_catatancompany", {
+            strict: true,
+            limit: 50,
+          });
+          return { post, items, err: null as unknown };
+        } catch (err) {
+          return { post, items: null, err };
+        }
+      })
     );
 
-    for (const rep of items) {
-      if (rep.isOwnedByMe) continue;
-      sentimentCounts[classifyCommentSentiment(rep.text)] += 1;
-
-      if (
-        options.harvestQuestions &&
-        harvestedQuestions.length < 3 &&
-        rep.text.trim().length >= 18 &&
-        /[?]|gimana|kenapa|mending|cara\b|butuh\b|susah\b/i.test(rep.text)
-      ) {
-        harvestedQuestions.push(
-          safeUnicode(rep.text).replace(/\s+/g, " ").replace(/\u2014|\u2013/g, ",").trim().slice(0, 110)
-        );
-      }
-
-      if (repliedByMeToIds.has(rep.id)) continue;
-
-      if (SENSITIVE_COMMENT_REGEX.test(rep.text)) {
-        if (maxSensitive > 0 && sensitiveAlerts.length < maxSensitive) {
-          sensitiveAlerts.push({
-            username: rep.username,
-            text: rep.text.slice(0, 220),
-            postUrl: post.permalink || "-",
-          });
+    for (const res of settled) {
+      if (res.err || !res.items) {
+        if (!readError) readError = formatReplyPermissionHint(res.err);
+        if (res.err instanceof ThreadsReplyApiError && res.err.isPermissionError) {
+          stopForPermission = true;
+          break;
         }
         continue;
       }
 
-      if (candidates.length >= options.maxCandidates) break;
-      candidates.push({
-        commentId: rep.id,
-        username: rep.username,
-        text: rep.text.slice(0, 260),
-        postText: post.postText.slice(0, 180),
-      });
+      const { post, items } = res;
+      // Ground truth dari /conversation: kumpulkan semua parent comment ID yang sudah dibalas akun sendiri
+      const repliedByMeToIds = new Set(
+        items.filter((x) => x.isOwnedByMe && x.repliedToId).map((x) => x.repliedToId!)
+      );
+
+      for (const rep of items) {
+        if (rep.isOwnedByMe) continue;
+        sentimentCounts[classifyCommentSentiment(rep.text)] += 1;
+
+        if (
+          options.harvestQuestions &&
+          harvestedQuestions.length < 3 &&
+          rep.text.trim().length >= 18 &&
+          /[?]|gimana|kenapa|mending|cara\b|butuh\b|susah\b/i.test(rep.text)
+        ) {
+          harvestedQuestions.push(
+            safeUnicode(rep.text).replace(/\s+/g, " ").replace(/\u2014|\u2013/g, ",").trim().slice(0, 110)
+          );
+        }
+
+        if (repliedByMeToIds.has(rep.id)) continue;
+
+        if (SENSITIVE_COMMENT_REGEX.test(rep.text)) {
+          if (maxSensitive > 0 && sensitiveAlerts.length < maxSensitive) {
+            sensitiveAlerts.push({
+              username: rep.username,
+              text: rep.text.slice(0, 220),
+              postUrl: post.permalink || "-",
+            });
+          }
+          continue;
+        }
+
+        if (candidates.length >= options.maxCandidates) break;
+        candidates.push({
+          commentId: rep.id,
+          username: rep.username,
+          text: rep.text.slice(0, 260),
+          postText: post.postText.slice(0, 180),
+        });
+      }
     }
   }
 
@@ -1788,6 +1803,7 @@ export function evaluateGrowthSignal(maturePosts: Array<{ id: string; views: num
 }
 
 export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod = "daily") {
+  const startedAt = Date.now();
   const sb = getSupabaseAdmin();
   const config = await getCatatanAutoConfig();
   const periodDate = getJakartaDateString();
@@ -1865,68 +1881,83 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
   }> = [];
 
   let syncErrors = 0;
-  for (const row of posts ?? []) {
-    let views = Number(row.views ?? 0);
-    let likes = Number(row.likes ?? 0);
-    let repliesCount = Number(row.replies_count ?? 0);
-    let reposts = Number(row.reposts ?? 0);
-    let quotes = Number(row.quotes ?? 0);
+  const rowsToSync = posts ?? [];
+  const syncTimestamp = new Date().toISOString();
+  for (let i = 0; i < rowsToSync.length; i += 5) {
+    const chunk = rowsToSync.slice(i, i + 5);
+    const chunkResults = await Promise.all(
+      chunk.map(async (row) => {
+        let views = Number(row.views ?? 0);
+        let likes = Number(row.likes ?? 0);
+        let repliesCount = Number(row.replies_count ?? 0);
+        let reposts = Number(row.reposts ?? 0);
+        let quotes = Number(row.quotes ?? 0);
+        let hadError = false;
 
-    if (row.root_thread_id) {
-      try {
-        const insights = await fetchThreadsPostInsights(
-          String(row.root_thread_id),
-          "threads_catatancompany"
+        if (row.root_thread_id) {
+          try {
+            const insights = await fetchThreadsPostInsights(
+              String(row.root_thread_id),
+              "threads_catatancompany"
+            );
+            views = insights.views;
+            likes = insights.likes;
+            repliesCount = insights.replies;
+            reposts = insights.reposts;
+            quotes = insights.quotes;
+          } catch {
+            hadError = true;
+          }
+        }
+
+        // Bobot komunitas: replies & quotes lebih tinggi + rasio diskusi per 1K views (HeVGYmh_hfU & Num-GMBcrtg)
+        const convBonus = views >= 100 ? ((repliesCount + quotes) / views) * 500 : 0;
+        const score = Number(
+          (likes * 2 + repliesCount * 5 + reposts * 3 + quotes * 5 + views * 0.04 + convBonus).toFixed(2)
         );
-        views = insights.views;
-        likes = insights.likes;
-        repliesCount = insights.replies;
-        reposts = insights.reposts;
-        quotes = insights.quotes;
-      } catch {
-        syncErrors += 1;
-      }
-    }
+        const createdAtStr = String(row.created_at ?? syncTimestamp);
+        const ageHours = (Date.now() - new Date(createdAtStr).getTime()) / (1000 * 60 * 60);
 
-    // Bobot komunitas: replies & quotes lebih tinggi + rasio diskusi per 1K views (HeVGYmh_hfU & Num-GMBcrtg)
-    const convBonus = views >= 100 ? ((repliesCount + quotes) / views) * 500 : 0;
-    const score = Number(
-      (likes * 2 + repliesCount * 5 + reposts * 3 + quotes * 5 + views * 0.04 + convBonus).toFixed(2)
-    );
-    const createdAtStr = String(row.created_at ?? new Date().toISOString());
-    const ageHours = (Date.now() - new Date(createdAtStr).getTime()) / (1000 * 60 * 60);
+        await sb
+          .from("threads_auto_posts")
+          .update({
+            views,
+            likes,
+            replies_count: repliesCount,
+            reposts,
+            quotes,
+            engagement_score: score,
+            metrics_synced_at: syncTimestamp,
+          })
+          .eq("id", row.id);
 
-    await sb
-      .from("threads_auto_posts")
-      .update({
-        views,
-        likes,
-        replies_count: repliesCount,
-        reposts,
-        quotes,
-        engagement_score: score,
-        metrics_synced_at: new Date().toISOString(),
+        return {
+          hadError,
+          post: {
+            id: String(row.id),
+            pillar: String(row.pillar),
+            slot_label: row.slot_label ? String(row.slot_label) : null,
+            source: String(row.source ?? "auto"),
+            hook_pattern: row.hook_pattern ? String(row.hook_pattern) : null,
+            content_mode: String(row.content_mode),
+            cta_mode: String(row.cta_mode),
+            root_text: String(row.root_text),
+            created_at: createdAtStr,
+            ageHours,
+            views,
+            likes,
+            replies_count: repliesCount,
+            reposts,
+            quotes,
+            engagement_score: score,
+          },
+        };
       })
-      .eq("id", row.id);
-
-    syncedPosts.push({
-      id: String(row.id),
-      pillar: String(row.pillar),
-      slot_label: row.slot_label ? String(row.slot_label) : null,
-      source: String(row.source ?? "auto"),
-      hook_pattern: row.hook_pattern ? String(row.hook_pattern) : null,
-      content_mode: String(row.content_mode),
-      cta_mode: String(row.cta_mode),
-      root_text: String(row.root_text),
-      created_at: createdAtStr,
-      ageHours,
-      views,
-      likes,
-      replies_count: repliesCount,
-      reposts,
-      quotes,
-      engagement_score: score,
-    });
+    );
+    for (const r of chunkResults) {
+      if (r.hadError) syncErrors += 1;
+      syncedPosts.push(r.post);
+    }
   }
 
   // 2. Filter post matang (umur >= 24 jam — riset HeVGYmh_hfU: post bisa meledak 67x setelah 24 jam!)
@@ -1942,14 +1973,16 @@ export async function runCatatanCompanyEvaluation(periodType: CatatanEvalPeriod 
     ...(growthSignal.hitIds.size === 0 ? ranked.slice(0, winnerCount).map((p) => p.id) : []),
   ]);
 
-  for (const p of syncedPosts) {
-    if (p.ageHours >= 24) {
-      await sb
-        .from("threads_auto_posts")
-        .update({ is_winner: winnerIds.has(p.id) })
-        .eq("id", p.id);
-    }
-  }
+  const matureWinIds = maturePosts.filter((p) => winnerIds.has(p.id)).map((p) => p.id);
+  const matureLoseIds = maturePosts.filter((p) => !winnerIds.has(p.id)).map((p) => p.id);
+  await Promise.all([
+    matureWinIds.length > 0
+      ? sb.from("threads_auto_posts").update({ is_winner: true }).in("id", matureWinIds)
+      : Promise.resolve(),
+    matureLoseIds.length > 0
+      ? sb.from("threads_auto_posts").update({ is_winner: false }).in("id", matureLoseIds)
+      : Promise.resolve(),
+  ]);
 
   // Deteksi shadowban: >= 6 post matang terbaru berturut-turut dengan views <= 5
   const recentMature6 = [...maturePosts]
@@ -2153,7 +2186,7 @@ Kembalikan HANYA JSON valid:
     }
     const candidates = collected.candidates;
 
-    if (candidates.length > 0) {
+    if (candidates.length > 0 && Date.now() - startedAt < 42_000) {
       try {
         const replyPrompt = `
 Kamu mengelola akun Threads @catatancompany (HR & Karir, santai & empatik).

@@ -202,14 +202,22 @@ export function CatatanCompanyView() {
       const res = await fetch("/api/cron/catatancompany-evaluate?period=daily", {
         method: "POST",
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         postsCount?: number;
         avgViews?: number;
         kpiLeveledUp?: boolean;
         kpiAfter?: number;
         error?: string;
-      };
-      if (!res.ok) throw new Error(data.error || "Gagal evaluasi.");
+      } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+      } catch {
+        throw new Error(
+          `Server mengembalikan respons non-JSON (HTTP ${res.status}): ${rawText.slice(0, 120)}`
+        );
+      }
+      if (!res.ok) throw new Error(data.error || `Gagal evaluasi (HTTP ${res.status}).`);
       setNotice({
         type: "success",
         text: `Evaluasi selesai: ${data.postsCount ?? 0} post disinkronkan (rata-rata ${data.avgViews ?? 0} views).${
