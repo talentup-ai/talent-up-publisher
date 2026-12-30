@@ -124,6 +124,81 @@ const TOPIC_BANK_40: Array<{ id: string; pillar: CatatanPillar; topic: string }>
   { id: "lt-06", pillar: "leadership_tim", topic: "Cara menegur anggota tim yang performanya turun tanpa menjatuhkan harga dirinya di depan umum" },
   { id: "lt-07", pillar: "leadership_tim", topic: "Kenapa promosi orang paling jago teknis jadi manager sering gagal kalau nggak dibekali skill people" },
   { id: "lt-08", pillar: "leadership_tim", topic: "Kebiasaan simpel di 5 menit awal rapat yang bikin diskusi tim lebih fokus dan cepat kelar" },
+  // Hidden Traps & Akar Rumput Indonesia (adopsi riset 6 Pain Points Ahwy)
+  { id: "rk-12", pillar: "realita_kerja", topic: "Dipaksa resign 'baik-baik' supaya perusahaan nggak bayar pesangon saat ada efisiensi" },
+  { id: "rk-13", pillar: "realita_kerja", topic: "Reimbursement kantor telat berminggu-minggu: kenapa karyawan sering disuruh nalangin dulu" },
+  { id: "rk-14", pillar: "realita_kerja", topic: "Gaji di bawah UMR/UMP tapi deskripsi kerja minta skill 3 posisi sekaligus" },
+  { id: "rk-15", pillar: "realita_kerja", topic: "Realita ordal vs merit di kantor: kapan relasi itu membantu dan kapan mulai merusak tim" },
+  { id: "rk-16", pillar: "realita_kerja", topic: "Kontrak PKWT diperpanjang terus tanpa kejelasan status tetap dan rencana karier" },
+  { id: "tc-12", pillar: "tips_karir_cv", topic: "Information overload: kebanyakan tips CV dari influencer yang saling bertabrakan bikin pelamar makin bingung" },
+  { id: "tc-13", pillar: "tips_karir_cv", topic: "Biaya tersembunyi cari kerja: ongkos interview onsite berkali-kali yang ujung-ujungnya di-ghosting" },
+  { id: "tc-14", pillar: "tips_karir_cv", topic: "Framework 3 langkah nego gaji tanpa jatuh ke jebakan angka pertama yang terlalu rendah" },
+  { id: "bh-11", pillar: "bocoran_hr", topic: "Jebakan slip gaji (salary history anchor trap): kenapa HR minta payslip dan cara merespons dengan tenang" },
+  { id: "bh-12", pillar: "bocoran_hr", topic: "Jebakan ekspektasi gaji terlalu rendah vs terlalu tinggi di mata hiring manager dan budget tim" },
+  { id: "bh-13", pillar: "bocoran_hr", topic: "Kenapa proses interview sudah sampai tahap akhir tapi tiba-tiba freeze atau ghosting tanpa kabar" },
+  { id: "lt-09", pillar: "leadership_tim", topic: "Kesalahan manajemen yang bikin kandidat bagus kabur saat interview user padahal gaji sudah cocok" },
+];
+
+// Strategy Stack 6 Dimensi Pain Points (adopsi kerangka riset terpisah Ahwy)
+const PAIN_POINT_STRATEGY_STACK = `
+STRATEGY STACK 6 PAIN POINTS (HR & JOBSEEKER INDONESIA):
+1. Physical: lelah commute/interview onsite berulang, tenaga HR tersita menyaring CV tidak relevan.
+2. Emotional/Mental: cemas nunggu kabar interview, takut ditolak, overthinking saat di-ghosting, tekanan politik kantor.
+3. Financial: gaji di bawah UMR/UMP, gaji stagnan vs biaya hidup, nalangin reimbursement, ongkos melamar kerja.
+4. Social/Community: gengsi nama kantor, tekanan keluarga/teman, takut dicap gagal saat lama menganggur atau pindah kerja.
+5. Information Overload: bingung karena tips CV/LinkedIn dari berbagai influencer saling bertabrakan.
+6. Aspiration: kepastian proses transparan, dihargai sesuai kontribusi, dan karier yang tumbuh sehat.
+`.trim();
+
+// Rotasi 3 sudut pandang anti-bias (60% kandidat, 20% sistem_jebakan, 20% hr)
+const PERSPECTIVE_ROTATION: Array<{
+  key: "kandidat" | "hr" | "sistem_jebakan";
+  label: string;
+  brief: string;
+}> = [
+  {
+    key: "kandidat",
+    label: "Sisi Kandidat/Karyawan",
+    brief: "Tulis dari kacamata realita pelamar atau karyawan yang sedang merasakan langsung masalahnya.",
+  },
+  {
+    key: "kandidat",
+    label: "Sisi Kandidat/Karyawan",
+    brief: "Angkat pengalaman nyata pekerja harian dengan emosi wajar dan sudut solusi praktis.",
+  },
+  {
+    key: "sistem_jebakan",
+    label: "Sistem & Jebakan Tersembunyi",
+    brief: "Bongkar ketimpangan aturan/kebiasaan pasar kerja (asymmetric trap) dengan objektif tanpa menyalahkan satu pihak secara membabi buta.",
+  },
+  {
+    key: "hr",
+    label: "Sisi HR/Hiring Manager",
+    brief: "Balik sudut pandang ke kacamata HR atau manager yang kewalahan/menghadapi dilema nyata, supaya akun tetap adil dan kredibel.",
+  },
+  {
+    key: "kandidat",
+    label: "Sisi Kandidat/Karyawan",
+    brief: "Fokus ke keputusan praktis atau jebakan kecil yang sering nggak disadari pekerja.",
+  },
+];
+
+// Variasi self-reply Career Coach AI (anti-banned: jangan pernah mengulang kalimat link identik!)
+const JOB_DROP_REPLY_VARIANTS = [
+  "Kalau mau rapihin CV atau simulasi interview dulu sebelum kirim, cek Career Coach AI di https://careerclarity-app.vercel.app/",
+  "Sebelum apply, sempatin review kecocokan CV sama posisi ini pakai Career Coach AI: https://careerclarity-app.vercel.app/",
+  "Buat yang masih bingung cara jual pengalaman di CV buat posisi ini, bisa latihan lewat https://careerclarity-app.vercel.app/",
+  "Mau siapin jawaban interview yang lebih terstruktur sebelum dipanggil HR? Cek alatnya di https://careerclarity-app.vercel.app/",
+  "Kalau lagi kejar target lolos screening awal, rapihin ringkasan CV-mu dulu di https://careerclarity-app.vercel.app/",
+  "Butuh teman simulasi interview sebelum hari H? Bisa langsung coba Career Coach AI lewat https://careerclarity-app.vercel.app/",
+];
+
+const SOFT_SELL_REPLY_VARIANTS = [
+  "Kalau butuh alat praktis buat cek CV dan latihan interview, akses Career Coach AI di https://careerclarity-app.vercel.app/",
+  "Buat yang lagi nyiapin lamaran atau nego gaji minggu ini, ada panduan plus simulasi di https://careerclarity-app.vercel.app/",
+  "Kalau mau rapihin arah karier tanpa nebak-nebak sendiri, bisa coba Career Coach AI lewat https://careerclarity-app.vercel.app/",
+  "Info lengkap tools karier dan program kita ada di https://careerclarity-app.vercel.app/ (khusus buat yang lagi butuh aja).",
+  "Kalau kamu lagi mentok di tahap screening CV atau interview user, langsung cek https://careerclarity-app.vercel.app/",
 ];
 
 const SENSITIVE_COMMENT_REGEX =
@@ -547,9 +622,10 @@ export function buildJobDropMessages(
   if (job.apply_method !== "email" && job.apply_url) {
     replyParts.push(`Link apply resmi:\n${job.apply_url}`);
   }
-  replyParts.push(
-    "Kalau mau rapihin CV atau simulasi interview dulu sebelum kirim, cek Career Coach AI di https://careerclarity-app.vercel.app/"
-  );
+  const variantSeed = `${job.company}|${job.title}|${new Date().toISOString().slice(0, 10)}`;
+  let vHash = 0;
+  for (let i = 0; i < variantSeed.length; i++) vHash = (vHash * 31 + variantSeed.charCodeAt(i)) >>> 0;
+  replyParts.push(JOB_DROP_REPLY_VARIANTS[vHash % JOB_DROP_REPLY_VARIANTS.length]);
 
   return {
     topicTag: "Info Loker",
@@ -649,6 +725,41 @@ function selectFreshTopic(
   return tied[sequenceIndex % tied.length].item;
 }
 
+export function findMostSimilarRecentPost(
+  draftText: string,
+  recentPosts: Array<{ root_text: string }>
+): { tooSimilar: boolean; similarity: number; sharedTokens: number; matchedPreview: string } {
+  const draftTokens = extractTopicTokens(draftText);
+  if (draftTokens.size === 0) {
+    return { tooSimilar: false, similarity: 0, sharedTokens: 0, matchedPreview: "" };
+  }
+  let bestSim = 0;
+  let bestShared = 0;
+  let bestPreview = "";
+  for (const p of recentPosts) {
+    const postTokens = extractTopicTokens(p.root_text);
+    if (postTokens.size === 0) continue;
+    let shared = 0;
+    for (const tok of draftTokens) {
+      if (postTokens.has(tok)) shared += 1;
+    }
+    const union = draftTokens.size + postTokens.size - shared;
+    const jaccard = union > 0 ? shared / union : 0;
+    if (jaccard > bestSim || (jaccard === bestSim && shared > bestShared)) {
+      bestSim = jaccard;
+      bestShared = shared;
+      bestPreview = p.root_text.replace(/\s+/g, " ").slice(0, 110);
+    }
+  }
+  const tooSimilar = bestSim >= 0.48 || (bestSim >= 0.38 && bestShared >= 6);
+  return {
+    tooSimilar,
+    similarity: Number(bestSim.toFixed(2)),
+    sharedTokens: bestShared,
+    matchedPreview: bestPreview,
+  };
+}
+
 export async function generateCatatanCompanyPost(
   config: CatatanAutoConfig,
   recentPosts: Array<{ root_text: string; pillar: string; hook_pattern: string | null; is_winner: boolean }>,
@@ -656,8 +767,12 @@ export async function generateCatatanCompanyPost(
 ): Promise<GeneratedCatatanPost> {
   const todayCount = recentPosts.length;
   const { pillar, contentMode, ctaMode } = computeCatatanRotation(config, sequenceIndex);
+  const perspective = PERSPECTIVE_ROTATION[sequenceIndex % PERSPECTIVE_ROTATION.length];
+  const softSellReplySample =
+    SOFT_SELL_REPLY_VARIANTS[sequenceIndex % SOFT_SELL_REPLY_VARIANTS.length];
+  const hasWinnerForMultiply = contentMode === "exploit_80" && recentPosts.some((p) => p.is_winner);
 
-  // Pilih topik dari Bank Topik 40 (deteksi overlap per-post dengan stemming ringan, tanpa migrasi SQL)
+  // Pilih topik dari Bank Topik (deteksi overlap per-post dengan stemming ringan, tanpa migrasi SQL)
   const selectedTopic = selectFreshTopic(pillar, recentPosts, sequenceIndex);
 
   const recentHooksBlock = recentPosts
@@ -675,13 +790,16 @@ export async function generateCatatanCompanyPost(
 Kamu adalah pengelola akun Threads @catatancompany ("Catatan Company | HR & Karir"), bagian dari ekosistem Talent Up.
 Audiens: jobseeker, karyawan Millennial & Gen Z Indonesia, sekaligus HR/manager yang sesekali membaca.
 
-TUGAS: Tulis 1 post Threads siap publish (format "single" 1 pesan tajam ATAU "chain" 2-3 pesan pendek bersambung).
+TUGAS: Tulis 1 post Threads siap publish (format "single" 1 pesan tajam ATAU "chain" 2-5 pesan pendek bersambung jika pakai framework/bedah kasus dalam).
 
-MODE EKSPERIMEN: ${contentMode === "exploit_80" ? "EXPLOIT 80% — tiru gaya & pola hook yang terbukti menang, tapi pakai topik baru." : "EXPLORE 20% — ubah SATU variabel saja (misal hook baru, format chain vs single, atau sudut pandang baru) dan tulis hipotesis singkatnya."}
+MODE EKSPERIMEN: ${contentMode === "exploit_80" ? (hasWinnerForMultiply ? "EXPLOIT 80% — MULTIPLY x10: ambil core pain/emosi dari post pemenang, lalu PUTAR sudut pandang/audiens ke perspektif baru di bawah. HARAM mengulang kalimat atau hook yang mirip (risiko spam/banned!)." : "EXPLOIT 80% — tiru gaya & pola hook yang terbukti menang, tapi pakai topik & kalimat baru.") : "EXPLORE 20% — ubah SATU variabel saja (misal hook baru, format chain framework vs single, atau sudut pandang baru) dan tulis hipotesis singkatnya."}
 PILAR KONTEN: ${pillar}
-TOPIK TERPILIH (BANK TOPIK 40): ${selectedTopic.topic}
+PERSPEKTIF WAJIB (ANTI-BIAS): ${perspective.label} — ${perspective.brief}
+TOPIK TERPILIH: ${selectedTopic.topic}
 ARAHAN PILAR: ${PILLAR_BRIEFS[pillar]}
-MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL PASTOR (Problem -> Amplify -> Story/Solution -> Transformation -> Offer ringan -> Response) — TULIS messages[0] 100% BEBAS LINK! Lalu taruh ajakan santai + link langsung https://careerclarity-app.vercel.app/ (atau link bio ${config.bio_url} untuk komunitas/training tim) KHUSUS di messages[1] (self-reply pertama). JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang memancing obrolan warga Threads."}
+MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL PASTOR (Problem -> Amplify -> Story/Solution -> Transformation -> Offer ringan -> Response) — TULIS messages[0] 100% BEBAS LINK! Lalu taruh ajakan santai + link langsung https://careerclarity-app.vercel.app/ (atau link bio ${config.bio_url} untuk komunitas/training tim) KHUSUS di messages[1] (self-reply pertama). WAJIB parafrase natural agar tidak identik dengan post sebelumnya (contoh nada: "${softSellReplySample}"). JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang membuka ruang diskusi sehat (pro vs kontra sopan)."}
+
+${PAIN_POINT_STRATEGY_STACK}
 
 POLA PEMENANG SAAT INI:
 ${config.winning_patterns_json.length > 0 ? config.winning_patterns_json.map((w) => `- ${w}`).join("\n") : "- Belum ada data pemenang, pakai pola tajam yang alami."}
@@ -740,7 +858,7 @@ Kembalikan HANYA JSON valid dengan format:
   let rawMessages = (parsed.messages ?? [])
     .map((m) => sanitizePostText(String(m || ""), 475))
     .filter(Boolean)
-    .slice(0, 4);
+    .slice(0, 5);
 
   if (rawMessages.length === 0) {
     throw new Error("Gemini tidak mengembalikan teks post yang valid.");
@@ -774,12 +892,40 @@ Kembalikan HANYA JSON valid:
       const cleanRewritten = (rewritten.messages ?? [])
         .map((m) => sanitizePostText(String(m || ""), 475))
         .filter(Boolean)
-        .slice(0, 4);
+        .slice(0, 5);
       if (cleanRewritten.length > 0) {
         rawMessages = cleanRewritten;
       }
     } catch {
       // Non-blocking fallback ke hasil awal yang sudah di-sanitize
+    }
+  }
+
+  // Hard Anti-Duplicate Guard (mencegah spam/permanent disable ala kasus akun 100K Ahwy!)
+  const dupCheck = findMostSimilarRecentPost(rawMessages[0] || "", recentPosts);
+  if (dupCheck.tooSimilar) {
+    try {
+      const dedupPrompt = `
+PERINGATAN ANTI-SPAM: Draf ini terlalu mirip (${Math.round(dupCheck.similarity * 100)}%) dengan post sebelumnya: "${dupCheck.matchedPreview}".
+Tulis ulang total dengan sudut pandang (${perspective.label}), contoh situasi, dan kalimat pembuka yang 100% BERBEDA.
+
+TOPIK: ${selectedTopic.topic}
+PILAR: ${pillar}
+DRAF TERLALU MIRIP: ${JSON.stringify(rawMessages)}
+
+Aturan sama: Bahasa Indonesia ngobrol santai, 3-4 paragraf pendek (\\n\\n), hook baris pertama maks 12-14 kata, tanpa em-dash, tanpa markdown bold/italic, tanpa "komen/share/bagikan", link (jika ada) hanya di messages[1] dengan parafrase baru.
+Kembalikan HANYA JSON valid: { "messages": ["..."] }
+`.trim();
+      const dedupRes = await callGeminiJson<{ messages?: string[] }>(dedupPrompt);
+      const cleanDedup = (dedupRes.messages ?? [])
+        .map((m) => sanitizePostText(String(m || ""), 475))
+        .filter(Boolean)
+        .slice(0, 5);
+      if (cleanDedup.length > 0) {
+        rawMessages = cleanDedup;
+      }
+    } catch {
+      // Non-blocking fallback
     }
   }
 
@@ -791,13 +937,16 @@ Kembalikan HANYA JSON valid:
     .trim()
     .slice(0, 40);
 
+  const baseHyp = safeUnicode(String(parsed.hypothesis || "")).replace(/\u2014|\u2013/g, ",").trim();
+  const taggedHyp = `[POV:${perspective.key}] ${baseHyp}`.trim().slice(0, 140);
+
   return {
     pillar,
     contentMode,
     ctaMode,
     hookPattern: (parsed.hookPattern || "Realita Kantor").trim().slice(0, 60),
     topicTag: rawTopicTag || "Karir",
-    hypothesis: safeUnicode(String(parsed.hypothesis || "")).replace(/\u2014|\u2013/g, ",").trim().slice(0, 140),
+    hypothesis: taggedHyp,
     postFormat: messages.length > 1 ? "chain" : "single",
     messages,
   };
@@ -1393,6 +1542,77 @@ function formatReplyPermissionHint(err: unknown): string {
     : msg;
 }
 
+export type CommentSentiment = "supportive" | "relate" | "asking" | "angry_system" | "critical";
+
+export function classifyCommentSentiment(text: string): CommentSentiment {
+  const t = text.toLowerCase();
+  if (/[?]|\b(gimana|bagaimana|kenapa|kapan|mending|cara|boleh tanya|saran|tips)\b/i.test(t)) {
+    return "asking";
+  }
+  if (/\b(nggak setuju|ga setuju|kurang setuju|salah|lebay|oversimplif|tapi kan|menurutku beda|ngawur|bohong)\b/i.test(t)) {
+    return "critical";
+  }
+  if (/\b(toxic|parah|muak|capek|kesel|marah|ngeselin|zalim|eksploit|curang|red flag|parah banget|ghosting|umr)\b/i.test(t)) {
+    return "angry_system";
+  }
+  if (/\b(relate|sama banget|pernah|ngalamin|dialamin|persis|gue banget|aku banget|kejadian|di kantorku|di tempatku)\b/i.test(t)) {
+    return "relate";
+  }
+  return "supportive";
+}
+
+export type GrowthPhase = "gradual" | "breakout" | "cooling_down" | "maintenance";
+
+export function evaluateFollowerVelocity(
+  currentFollowers: number | null,
+  history: Array<{ followers_count: number | null; created_at: string }>
+): {
+  dailyVelocity: number | null;
+  peakDailyVelocity: number | null;
+  phase: GrowthPhase | null;
+  conservative30dProjection: number | null;
+} {
+  if (currentFollowers === null) {
+    return { dailyVelocity: null, peakDailyVelocity: null, phase: null, conservative30dProjection: null };
+  }
+  const valid = history
+    .filter((h): h is { followers_count: number; created_at: string } => typeof h.followers_count === "number")
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+  const prev = valid.find((h) => Date.now() - new Date(h.created_at).getTime() >= 12 * 60 * 60 * 1000);
+  if (!prev) {
+    return { dailyVelocity: null, peakDailyVelocity: null, phase: null, conservative30dProjection: null };
+  }
+  const daysElapsed = Math.max(0.5, (Date.now() - new Date(prev.created_at).getTime()) / (1000 * 60 * 60 * 24));
+  const dailyVelocity = Number(((currentFollowers - prev.followers_count) / daysElapsed).toFixed(1));
+
+  // Hitung peak velocity dari pasangan riwayat harian sebelumnya
+  let peakDailyVelocity = dailyVelocity;
+  for (let i = 0; i < valid.length - 1; i++) {
+    const newer = valid[i];
+    const older = valid[i + 1];
+    const d = (new Date(newer.created_at).getTime() - new Date(older.created_at).getTime()) / (1000 * 60 * 60 * 24);
+    if (d < 0.5) continue;
+    const v = Number(((newer.followers_count - older.followers_count) / d).toFixed(1));
+    if (v > peakDailyVelocity) peakDailyVelocity = v;
+  }
+
+  let phase: GrowthPhase = "gradual";
+  if (dailyVelocity >= 20 && peakDailyVelocity >= 20 && dailyVelocity >= peakDailyVelocity * 0.85) {
+    phase = "breakout";
+  } else if (peakDailyVelocity >= 20 && dailyVelocity >= peakDailyVelocity * 0.45) {
+    phase = "cooling_down";
+  } else if (peakDailyVelocity >= 20 && dailyVelocity >= peakDailyVelocity * 0.2) {
+    phase = "maintenance";
+  }
+
+  // Proyeksi konservatif -80% haircut (metode kalibrasi ekspektasi Ahwy)
+  const conservative30dProjection =
+    dailyVelocity > 0 ? Math.round(currentFollowers + dailyVelocity * 30 * 0.2) : currentFollowers;
+
+  return { dailyVelocity, peakDailyVelocity, phase, conservative30dProjection };
+}
+
 async function collectPendingCommentCandidates(
   posts: Array<{ rootId: string; postText: string; permalink?: string }>,
   options: { maxCandidates: number; harvestQuestions?: boolean; maxSensitiveAlerts?: number }
@@ -1400,11 +1620,19 @@ async function collectPendingCommentCandidates(
   candidates: PendingCommentCandidate[];
   sensitiveAlerts: Array<{ username: string; text: string; postUrl: string }>;
   harvestedQuestions: string[];
+  sentimentCounts: Record<CommentSentiment, number>;
   readError: string | null;
 }> {
   const candidates: PendingCommentCandidate[] = [];
   const sensitiveAlerts: Array<{ username: string; text: string; postUrl: string }> = [];
   const harvestedQuestions: string[] = [];
+  const sentimentCounts: Record<CommentSentiment, number> = {
+    supportive: 0,
+    relate: 0,
+    asking: 0,
+    angry_system: 0,
+    critical: 0,
+  };
   let readError: string | null = null;
   const maxSensitive = options.maxSensitiveAlerts ?? 0;
 
@@ -1431,6 +1659,7 @@ async function collectPendingCommentCandidates(
 
     for (const rep of items) {
       if (rep.isOwnedByMe) continue;
+      sentimentCounts[classifyCommentSentiment(rep.text)] += 1;
 
       if (
         options.harvestQuestions &&
@@ -1466,7 +1695,7 @@ async function collectPendingCommentCandidates(
     }
   }
 
-  return { candidates, sensitiveAlerts, harvestedQuestions, readError };
+  return { candidates, sensitiveAlerts, harvestedQuestions, sentimentCounts, readError };
 }
 
 async function runQuickCommentReplies(maxReplies = 3): Promise<{ sent: number; readError: string | null; sendError: string | null }> {
@@ -1883,13 +2112,14 @@ Kembalikan HANYA JSON valid:
     report_summary: finalReportSummary,
   });
 
-  // 5. Auto-reply maks 10 komentar ringan + panen pertanyaan audiens -> bahan topik otomatis!
+  // 5. Auto-reply maks 10 komentar ringan + panen pertanyaan & sentimen audiens -> flywheel konten!
   let autoRepliedCount = 0;
   let replyReadError: string | null = null;
   let replySendErrorsCount = 0;
   let replySendErrorSample: string | null = null;
   const sensitiveAlerts: Array<{ username: string; text: string; postUrl: string }> = [];
   const harvestedQuestions: string[] = [];
+  let sentimentSummary = "";
   if (periodType === "daily" && process.env.GEMINI_API_KEY) {
     const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000;
     const recentForReplies = syncedPosts
@@ -1916,6 +2146,11 @@ Kembalikan HANYA JSON valid:
     replyReadError = collected.readError;
     sensitiveAlerts.push(...collected.sensitiveAlerts);
     harvestedQuestions.push(...collected.harvestedQuestions);
+    const sc = collected.sentimentCounts;
+    const totalSentiment = sc.supportive + sc.relate + sc.asking + sc.angry_system + sc.critical;
+    if (totalSentiment > 0) {
+      sentimentSummary = `supportive:${sc.supportive}, relate:${sc.relate}, bertanya:${sc.asking}, marah_sistem:${sc.angry_system}, kritis:${sc.critical}`;
+    }
     const candidates = collected.candidates;
 
     if (candidates.length > 0) {
@@ -2011,6 +2246,18 @@ Kembalikan HANYA JSON valid:
     }
   }
 
+  const { data: recentEvalHistory } = await sb
+    .from("threads_auto_evaluations")
+    .select("followers_count, created_at")
+    .eq("period_type", "daily")
+    .order("created_at", { ascending: false })
+    .limit(15);
+
+  const velocity = evaluateFollowerVelocity(
+    followersCount,
+    (recentEvalHistory ?? []) as Array<{ followers_count: number | null; created_at: string }>
+  );
+
   const followerDiff =
     followersCount !== null && config.last_followers_count !== null
       ? followersCount - config.last_followers_count
@@ -2039,11 +2286,17 @@ Kembalikan HANYA JSON valid:
           }`,
         ]
       : []),
+    ...(velocity.dailyVelocity !== null
+      ? [
+          `Velocity: ${velocity.dailyVelocity >= 0 ? "+" : ""}${velocity.dailyVelocity}/hari | Fase: ${velocity.phase} | Proyeksi 30h konservatif (-80%): ${velocity.conservative30dProjection}`,
+        ]
+      : []),
     kpiLeveledUp
       ? `KPI NAIK LEVEL: ${kpiBefore} -> ${kpiAfter} views (Level ${kpiLevel})`
       : `Target KPI: ${kpiAfter} views (Level ${kpiLevel})`,
     ...(bestPillar ? [`Pilar Terbaik: ${bestPillar.key} (${bestPillar.avg} avg views)`] : []),
     ...(bestSlot ? [`Jam Terbaik: ${bestSlot.key} (${bestSlot.avg} avg views)`] : []),
+    ...(sentimentSummary ? [`Sentimen Komentar: ${sentimentSummary}`] : []),
     ...(autoRepliedCount > 0 ? [`Auto-Reply Komentar: ${autoRepliedCount} balasan terkirim`] : []),
     ...(replyReadError ? [`PERINGATAN BACA KOMENTAR: ${replyReadError}`] : []),
     ...(replySendErrorsCount > 0
