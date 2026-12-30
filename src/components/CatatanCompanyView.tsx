@@ -536,20 +536,10 @@ export function CatatanCompanyView() {
               onChange={(e) => setConfig({ ...config, ig_feed_enabled: e.target.checked })}
               className="h-4 w-4 rounded border-slate-300 text-[#B84A2E] focus:ring-[#B84A2E]"
             />
-            Auto-Share Kartu ke Instagram Feed @catatancompany
+            Auto-Publish IG Carousel Monograf (Sel/Kam/Min 20:30 WIB)
           </label>
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-medium text-slate-700">Batas Kartu IG / Hari:</label>
-            <input
-              type="number"
-              min={0}
-              max={10}
-              value={config.ig_daily_limit}
-              onChange={(e) =>
-                setConfig({ ...config, ig_daily_limit: Number(e.target.value ?? 2) })
-              }
-              className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-            />
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            Menggantikan single card — otomatis pilih post Threads terbaik 7 hari terakhir (berselang-seling dengan Reels Sen/Rab/Jum 19:00 WIB).
           </div>
         </div>
 
@@ -681,12 +671,12 @@ export function CatatanCompanyView() {
                       </a>
                     )}
                     <a
-                      href={`/api/catatancompany/card/${post.id}`}
+                      href={`/api/catatancompany/carousel/${post.id}/0`}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 font-medium text-[#9E3C23] hover:underline"
                     >
-                      Kartu IG
+                      Carousel IG
                     </a>
                     {post.ig_permalink ? (
                       <a

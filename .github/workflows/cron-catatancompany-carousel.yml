@@ -1,0 +1,22 @@
+name: Catatan Company IG Carousel Monograf
+
+on:
+  schedule:
+    # Malam hari prime time 20:30 WIB (13:30 UTC), berselang-seling dengan IG Reels (Sen/Rab/Jum 19:00 WIB)
+    # Selasa, Kamis, Minggu
+    - cron: "30 13 * * 2,4,0"
+  workflow_dispatch:
+
+jobs:
+  catatancompany-carousel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /api/cron/catatancompany-carousel
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
+            exit 1
+          fi
+          curl --fail-with-body -sS -X POST "${{ secrets.APP_URL }}/api/cron/catatancompany-carousel" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json"

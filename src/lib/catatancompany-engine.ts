@@ -15,6 +15,7 @@ import {
   type JobQueueRow,
 } from "@/lib/job-finder";
 import { getDecryptedOAuthToken, getSupabaseAdmin } from "@/lib/supabase";
+import { buildMonographCaption, buildMonographSlides } from "@/lib/catatancompany-carousel";
 import { getJakartaDateString } from "@/lib/threads-digest";
 
 export type CatatanPillar =
@@ -980,9 +981,39 @@ Kembalikan HANYA JSON valid: { "messages": ["..."] }
   };
 }
 
-export async function publishCatatanCompanyIgFeed(postId: string): Promise<{
+async function waitForIgContainerReady(
+  creationId: string,
+  accessToken: string,
+  maxAttempts = 8
+): Promise<void> {
+  for (let i = 0; i < maxAttempts; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const stRes = await fetch(
+      `https://graph.facebook.com/v22.0/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(
+        accessToken
+      )}`
+    );
+    const stData = (await stRes.json().catch(() => ({}))) as {
+      status_code?: string;
+      status?: string;
+      error?: { message?: string };
+    };
+    if (stData.status_code === "FINISHED") return;
+    if (stData.status_code === "ERROR" || stData.status_code === "EXPIRED") {
+      throw new Error(
+        `IG media processing gagal: ${stData.status_code}${
+          stData.status ? ` (${stData.status})` : ""
+        }${stData.error?.message ? ` - ${stData.error.message}` : ""}`
+      );
+    }
+  }
+}
+
+export async function publishCatatanCompanyIgFeed(postId?: string): Promise<{
   mediaId: string;
   permalink?: string;
+  slidesCount: number;
+  postId: string;
 }> {
   const sb = getSupabaseAdmin();
   const token = await getDecryptedOAuthToken("meta_catatancompany");
@@ -998,37 +1029,95 @@ export async function publishCatatanCompanyIgFeed(postId: string): Promise<{
     );
   }
 
-  const { data: post, error } = await sb
-    .from("threads_auto_posts")
-    .select("id, root_text, replies_json, topic_tag, ig_media_id, ig_permalink")
-    .eq("id", postId)
-    .maybeSingle();
+  let post: {
+    id: string;
+    root_text: string;
+    replies_json: unknown;
+    topic_tag: string | null;
+    pillar: string | null;
+  } | null = null;
 
-  if (error || !post) {
-    throw new Error("Post tidak ditemukan di database.");
+  if (postId) {
+    const { data, error } = await sb
+      .from("threads_auto_posts")
+      .select("id, root_text, replies_json, topic_tag, pillar")
+      .eq("id", postId)
+      .maybeSingle();
+    if (error || !data) throw new Error("Post tidak ditemukan di database.");
+    post = data;
+  } else {
+    // Pilih otomatis 1 post terbaik 7 hari terakhir yang belum tayang di IG (utamakan evergreen non-info_loker)
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: candidates } = await sb
+      .from("threads_auto_posts")
+      .select("id, root_text, replies_json, topic_tag, pillar, engagement_score, created_at")
+      .eq("status", "published")
+      .neq("pillar", "info_loker")
+      .is("ig_media_id", null)
+      .gte("created_at", sevenDaysAgo)
+      .order("engagement_score", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1);
+    post = candidates?.[0] ?? null;
+
+    if (!post) {
+      const { data: fallback } = await sb
+        .from("threads_auto_posts")
+        .select("id, root_text, replies_json, topic_tag, pillar")
+        .eq("status", "published")
+        .is("ig_media_id", null)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      post = fallback?.[0] ?? null;
+    }
+    if (!post) {
+      throw new Error("Belum ada post Threads baru yang belum dipublish ke IG Carousel.");
+    }
   }
 
   const appUrl = (
     process.env.NEXT_PUBLIC_APP_URL || "https://talent-up-publisher-z5w7.vercel.app"
   ).replace(/\/$/, "");
-  const imageUrl = `${appUrl}/api/catatancompany/card/${post.id}`;
 
-  const replyLines = Array.isArray(post.replies_json)
-    ? (post.replies_json as string[]).filter(Boolean)
-    : [];
-  const captionParts = [String(post.root_text || "").trim(), ...replyLines];
-  const caption = Array.from(
-    safeUnicode(
-      `${captionParts.join("\n\n")}\n\n#catatancompany #karirindonesia #duniakerja #hrindonesia #tipskarir`
-    )
-  )
-    .slice(0, 2150)
-    .join("");
+  const slides = buildMonographSlides(post);
+  const slideUrls = slides.map(
+    (s) => `${appUrl}/api/catatancompany/carousel/${post.id}/${s.index}`
+  );
+  const caption = buildMonographCaption(post);
 
+  // 1. Buat seluruh child container carousel secara paralel
+  const childIds = await Promise.all(
+    slideUrls.map(async (imageUrl, idx) => {
+      const cRes = await fetch(`https://graph.facebook.com/v22.0/${igUserId}/media`, {
+        method: "POST",
+        body: new URLSearchParams({
+          image_url: imageUrl,
+          is_carousel_item: "true",
+          access_token: token.accessToken,
+        }),
+      });
+      const cData = (await cRes.json().catch(() => ({}))) as {
+        id?: string;
+        error?: { message?: string };
+      };
+      if (!cRes.ok || !cData.id) {
+        throw new Error(
+          `IG carousel slide ${idx + 1} gagal: ${cData.error?.message || cRes.statusText}`
+        );
+      }
+      return cData.id;
+    })
+  );
+
+  // 2. Tunggu seluruh slide selesai diproses Meta secara paralel
+  await Promise.all(childIds.map((cid) => waitForIgContainerReady(cid, token.accessToken, 8)));
+
+  // 3. Buat container induk CAROUSEL
   const createRes = await fetch(`https://graph.facebook.com/v22.0/${igUserId}/media`, {
     method: "POST",
     body: new URLSearchParams({
-      image_url: imageUrl,
+      media_type: "CAROUSEL",
+      children: childIds.join(","),
       caption,
       access_token: token.accessToken,
     }),
@@ -1039,25 +1128,12 @@ export async function publishCatatanCompanyIgFeed(postId: string): Promise<{
   };
   if (!createRes.ok || !createData.id) {
     throw new Error(
-      `IG create container gagal: ${createData.error?.message || createRes.statusText}`
+      `IG create carousel gagal: ${createData.error?.message || createRes.statusText}`
     );
   }
 
   const creationId = createData.id;
-  // Tunggu container siap
-  for (let i = 0; i < 8; i++) {
-    await new Promise((r) => setTimeout(r, 1500));
-    const stRes = await fetch(
-      `https://graph.facebook.com/v22.0/${creationId}?fields=status_code&access_token=${encodeURIComponent(
-        token.accessToken
-      )}`
-    );
-    const stData = (await stRes.json().catch(() => ({}))) as { status_code?: string };
-    if (stData.status_code === "FINISHED") break;
-    if (stData.status_code === "ERROR" || stData.status_code === "EXPIRED") {
-      throw new Error(`IG media processing gagal: ${stData.status_code}`);
-    }
-  }
+  await waitForIgContainerReady(creationId, token.accessToken, 8);
 
   const pubRes = await fetch(`https://graph.facebook.com/v22.0/${igUserId}/media_publish`, {
     method: "POST",
@@ -1096,7 +1172,7 @@ export async function publishCatatanCompanyIgFeed(postId: string): Promise<{
     })
     .eq("id", post.id);
 
-  return { mediaId: pubData.id, permalink };
+  return { mediaId: pubData.id, permalink, slidesCount: slides.length, postId: post.id };
 }
 
 async function runCatatanCompanyJobCycle(
@@ -1478,31 +1554,12 @@ export async function runCatatanCompanyPost(options?: {
       .select("id, root_thread_id, permalink")
       .single();
 
-    // Auto-share non-blocking ke Instagram Feed @catatancompany (maks ig_daily_limit/hari)
-    let igFeedResult: { ok: true; mediaId: string; permalink?: string } | { ok: false; skipped?: boolean; error?: string } = {
+    // Single IG Feed card diganti oleh IG Carousel Monograf terjadwal malam (Sel/Kam/Min 20:30 WIB)
+    // lewat .github/workflows/cron-catatancompany-carousel.yml agar tidak dobel & tidak tabrakan dgn Reels.
+    const igFeedResult: { ok: true; mediaId: string; permalink?: string } | { ok: false; skipped?: boolean; error?: string } = {
       ok: false,
       skipped: true,
     };
-    if (inserted?.id && config.ig_feed_enabled && config.ig_daily_limit > 0) {
-      try {
-        const { count: igTodayCount } = await sb
-          .from("threads_auto_posts")
-          .select("id", { count: "exact", head: true })
-          .eq("post_date", postDate)
-          .not("ig_media_id", "is", null);
-
-        if ((igTodayCount ?? 0) < config.ig_daily_limit) {
-          const ig = await publishCatatanCompanyIgFeed(String(inserted.id));
-          igFeedResult = { ok: true, mediaId: ig.mediaId, permalink: ig.permalink };
-        }
-      } catch (igErr) {
-        const igErrMsg = igErr instanceof Error ? igErr.message : "Auto-share IG Feed gagal.";
-        igFeedResult = { ok: false, error: igErrMsg };
-        await sendTelegramReport(
-          `ERROR IG Feed @catatancompany (${postDate})\nPost ID: ${inserted.id}\nDetail: ${igErrMsg}`
-        );
-      }
-    }
 
     // Quick non-blocking auto-reply (maks 3 komentar baru < 48 jam) agar post pagi/siang cepat dapat interaksi!
     if (process.env.GEMINI_API_KEY) {
