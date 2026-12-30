@@ -183,6 +183,29 @@ const PERSPECTIVE_ROTATION: Array<{
   },
 ];
 
+// 3 Arketipe Struktur yang lolos ke luar jaringan pengikut (rotasi % 3, ortogonal dgn POV % 5 -> 15 kombinasi unik)
+const ARCHETYPE_ROTATION: Array<{
+  key: "monograf_referensi" | "opini_tajam" | "bukti_primer";
+  label: string;
+  brief: string;
+}> = [
+  {
+    key: "monograf_referensi",
+    label: "Framework / Referensi Layak Simpan",
+    brief: "Susun sebagai panduan singkat/kerangka berpikir padat yang bikin pembaca berpikir 'perlu disimpan biar nggak hilang'. Hindari tips umum daur ulang.",
+  },
+  {
+    key: "opini_tajam",
+    label: "Opini Tajam (Gesekan Produktif)",
+    brief: "Ambil sikap jelas yang menyerang asumsi/kebiasaan industri yang keliru (BUKAN menyerang orang/profesi secara pribadi), agar mengundang quote dan diskusi bermutu.",
+  },
+  {
+    key: "bukti_primer",
+    label: "Observasi Nyata / Studi Kasus Lapangan",
+    brief: "Angkat situasi spesifik dari pengalaman nyata di balik proses rekrutmen/kantor (tanpa mengarang statistik atau testimoni palsu) agar kuat dibagikan lewat DM/grup chat.",
+  },
+];
+
 // Variasi self-reply Career Coach AI (anti-banned: jangan pernah mengulang kalimat link identik!)
 const JOB_DROP_REPLY_VARIANTS = [
   "Kalau mau rapihin CV atau simulasi interview dulu sebelum kirim, cek Career Coach AI di https://careerclarity-app.vercel.app/",
@@ -768,6 +791,7 @@ export async function generateCatatanCompanyPost(
   const todayCount = recentPosts.length;
   const { pillar, contentMode, ctaMode } = computeCatatanRotation(config, sequenceIndex);
   const perspective = PERSPECTIVE_ROTATION[sequenceIndex % PERSPECTIVE_ROTATION.length];
+  const archetype = ARCHETYPE_ROTATION[sequenceIndex % ARCHETYPE_ROTATION.length];
   const softSellReplySample =
     SOFT_SELL_REPLY_VARIANTS[sequenceIndex % SOFT_SELL_REPLY_VARIANTS.length];
   const hasWinnerForMultiply = contentMode === "exploit_80" && recentPosts.some((p) => p.is_winner);
@@ -795,6 +819,7 @@ TUGAS: Tulis 1 post Threads siap publish (format "single" 1 pesan tajam ATAU "ch
 MODE EKSPERIMEN: ${contentMode === "exploit_80" ? (hasWinnerForMultiply ? "EXPLOIT 80% — MULTIPLY x10: ambil core pain/emosi dari post pemenang, lalu PUTAR sudut pandang/audiens ke perspektif baru di bawah. HARAM mengulang kalimat atau hook yang mirip (risiko spam/banned!)." : "EXPLOIT 80% — tiru gaya & pola hook yang terbukti menang, tapi pakai topik & kalimat baru.") : "EXPLORE 20% — ubah SATU variabel saja (misal hook baru, format chain framework vs single, atau sudut pandang baru) dan tulis hipotesis singkatnya."}
 PILAR KONTEN: ${pillar}
 PERSPEKTIF WAJIB (ANTI-BIAS): ${perspective.label} — ${perspective.brief}
+ARKETIPE STRUKTUR: ${archetype.label} — ${archetype.brief}
 TOPIK TERPILIH: ${selectedTopic.topic}
 ARAHAN PILAR: ${PILLAR_BRIEFS[pillar]}
 MODE CTA: ${ctaMode === "soft_sell" ? `SOFT SELL PASTOR (Problem -> Amplify -> Story/Solution -> Transformation -> Offer ringan -> Response) — TULIS messages[0] 100% BEBAS LINK! Lalu taruh ajakan santai + link langsung https://careerclarity-app.vercel.app/ (atau link bio ${config.bio_url} untuk komunitas/training tim) KHUSUS di messages[1] (self-reply pertama). WAJIB parafrase natural agar tidak identik dengan post sebelumnya (contoh nada: "${softSellReplySample}"). JANGAN pakai bahasa iklan kaku.` : "ORGANIC — tanpa jualan, tanpa link. Tutup dengan pertanyaan realita/pengalaman alami yang membuka ruang diskusi sehat (pro vs kontra sopan)."}
@@ -834,6 +859,9 @@ ATURAN GAYA & FORMAT WAJIB (SANGAT PENTING):
 13. JANGAN pakai hashtag dan JANGAN pakai emoji berlebihan (maksimal 1 atau 0 emoji).
 14. JANGAN pernah menulis kata "komen", "komentar", "share", atau "bagikan".
 15. Panjang setiap pesan di array "messages" maksimal 460 karakter.
+16. JEMBATAN ANTARKLASTER: jika memakai istilah HR (mis. PKWT, ATS, salary anchor, onboarding), WAJIB langsung diterjemahkan ke bahasa universal pekerja/orang luar supaya tetap terbaca lintas komunitas.
+17. GESEKAN PRODUKTIF (ANTI RAGE-BAIT): serang asumsi/kebiasaan sistem yang keliru, DILARANG menghina HR atau kandidat sebagai manusia (hinaan memicu mute/hide).
+18. CEK 60 DETIK & DARK SOCIAL: pastikan (a) baris pertama jelas dalam 2 detik, (b) layak disimpan atau di-quote, (c) lolos "tes grup WA kantor 5 orang" (orang mau teruskan sambil bilang "baca ini"), dan (d) bukan rangkuman sopan generik.
 
 Kembalikan HANYA JSON valid dengan format:
 {
@@ -938,7 +966,7 @@ Kembalikan HANYA JSON valid: { "messages": ["..."] }
     .slice(0, 40);
 
   const baseHyp = safeUnicode(String(parsed.hypothesis || "")).replace(/\u2014|\u2013/g, ",").trim();
-  const taggedHyp = `[POV:${perspective.key}] ${baseHyp}`.trim().slice(0, 140);
+  const taggedHyp = `[POV:${perspective.key}|${archetype.key}] ${baseHyp}`.trim().slice(0, 140);
 
   return {
     pillar,
@@ -2304,13 +2332,41 @@ Kembalikan HANYA JSON valid:
       return `- ${p.views} views (${p.replies_count} reply): "${p.root_text.replace(/\s+/g, " ").slice(0, 90)}" (${link})`;
     });
 
+  const topViewsPost = [...maturePosts].sort((a, b) => b.views - a.views)[0] ?? null;
+  const outlierMultiple =
+    topViewsPost && followersCount && followersCount > 0
+      ? Number((topViewsPost.views / followersCount).toFixed(1))
+      : null;
+
+  // Diagnostik Hal 02: balasan tinggi tapi views tertahan = cek potensi nada kesal / rage-bait
+  const rageBaitSuspects = maturePosts
+    .filter(
+      (p) =>
+        p.replies_count >= 5 &&
+        p.views < Math.max(500, growthSignal.medianViews || 0) &&
+        p.views > 0 &&
+        p.replies_count / p.views >= 0.025
+    )
+    .slice(0, 2);
+
   const tgLines = [
     ...(shadowbanWarning
       ? ["PERINGATAN SHADOWBAN: >= 6 post berturut-turut (umur >= 24 jam) views <= 5!", ""]
       : []),
     `Laporan ${periodType.toUpperCase()} @catatancompany (${periodDate})`,
     `Post dicek: ${syncedPosts.length} (matang >=24 jam: ${maturePosts.length}${manualSyncedCount > 0 ? `, +${manualSyncedCount} manual baru` : ""})`,
-    `Avg Views: ${avgViews} | Avg Skor: ${avgEngagement}`,
+    `Avg Views: ${avgViews} | Avg Skor: ${avgEngagement}${
+      outlierMultiple !== null && topViewsPost
+        ? ` | Top Outlier: ${outlierMultiple}x followers (${topViewsPost.views} views)`
+        : ""
+    }`,
+    ...(rageBaitSuspects.length > 0
+      ? [
+          `Cek Nada/Rage-Bait (${rageBaitSuspects.length} post reply tinggi tapi views tertahan): ${rageBaitSuspects
+            .map((p) => `"${p.root_text.replace(/\s+/g, " ").slice(0, 48)}" (${p.replies_count}r/${p.views}v)`)
+            .join("; ")}`,
+        ]
+      : []),
     ...(growthSignal.signalNote ? [`Growth Signal: ${growthSignal.signalNote}`] : []),
     ...(followersCount !== null
       ? [
@@ -2387,6 +2443,8 @@ Kembalikan HANYA JSON valid:
     kpiLevel,
     kpiLeveledUp,
     winnerCount,
+    outlierMultiple,
+    rageBaitSuspectsCount: rageBaitSuspects.length,
     autoRepliedCount,
     replyReadError,
     replySendErrorsCount,
