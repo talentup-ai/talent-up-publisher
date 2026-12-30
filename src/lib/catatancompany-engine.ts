@@ -1,11 +1,12 @@
 import {
+  fetchThreadsConversation,
   fetchThreadsFollowersCount,
   fetchThreadsPostInsights,
   fetchThreadsPublishingLimit,
-  fetchThreadsReplies,
   fetchThreadsUserPosts,
   publishThreadsChain,
   replyToThreadsComment,
+  ThreadsReplyApiError,
 } from "@/lib/publishers/threads";
 import {
   getJakartaDayOfWeek,
@@ -559,6 +560,95 @@ export function buildJobDropMessages(
   };
 }
 
+const TOPIC_STOPWORDS = new Set([
+  "yang", "buat", "cara", "dari", "atau", "bisa", "jadi", "sama", "paling", "tapi",
+  "kalau", "biar", "lebih", "cuma", "tetap", "tidak", "nggak", "gak", "karena", "dengan",
+  "untuk", "dalam", "pada", "saat", "waktu", "bukan", "sering", "lagi", "udah", "masih",
+  "punya", "orang", "kerja", "kantor", "karyawan", "teman", "jangan", "bikin", "sebenarnya",
+  "biasanya", "padahal", "sampai", "tanpa", "lewat", "beda", "tanda", "momen", "kecil",
+  "besar", "baru", "lama", "pertama", "akhir", "awal", "kenapa", "kapan", "mana", "apa",
+  "kamu", "kalian", "kita", "mereka", "akan", "harus", "sangat", "banget", "saja", "aja",
+  "terus", "bahkan", "langsung", "juga", "tentang", "antara", "supaya", "agar", "malah",
+  "sambil", "semua", "setiap", "tiap", "satu", "dua", "tiga", "lima", "bukan", "cuma",
+  "diri", "sendiri", "lain", "bisa", "mau", "suka", "ikut", "lihat", "kasih", "pakai",
+  "masuk", "keluar", "bawah", "depan", "belakang", "dekat", "jauh", "baik", "buruk", "jelas",
+]);
+
+const SHORT_TOPIC_TOKENS = new Set(["cv", "hr", "wa", "dm", "mb", "pdf", "ats", "kpi", "ok", "ai"]);
+
+function stemTopicToken(raw: string): string {
+  let t = raw.toLowerCase().trim();
+  if (t.length <= 4) return t;
+  t = t.replace(/^(pen|pem|peng|per|men|mem|meng|ber|ter|di|ke|pe)/, "");
+  t = t.replace(/(kannya|nya|kan|lah|an|in)$/, "");
+  return t.length >= 3 ? t : raw.toLowerCase().trim();
+}
+
+function extractTopicTokens(text: string): Set<string> {
+  const out = new Set<string>();
+  const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  for (const w of words) {
+    if (TOPIC_STOPWORDS.has(w)) continue;
+    if (SHORT_TOPIC_TOKENS.has(w)) {
+      out.add(w);
+      continue;
+    }
+    if (w.length < 4 || /^\d+$/.test(w)) continue;
+    out.add(stemTopicToken(w));
+  }
+  return out;
+}
+
+function computeMaxTopicOverlap(topic: string, posts: Array<{ root_text: string }>): {
+  maxHits: number;
+  maxRatio: number;
+} {
+  const topicTokens = extractTopicTokens(topic);
+  if (topicTokens.size === 0) return { maxHits: 0, maxRatio: 0 };
+  let maxHits = 0;
+  let maxRatio = 0;
+  for (const p of posts) {
+    const postTokens = extractTopicTokens(p.root_text);
+    let hits = 0;
+    for (const tok of topicTokens) {
+      if (postTokens.has(tok)) hits += 1;
+    }
+    if (hits > maxHits) {
+      maxHits = hits;
+      maxRatio = hits / topicTokens.size;
+    }
+  }
+  return { maxHits, maxRatio };
+}
+
+function selectFreshTopic(
+  pillar: CatatanPillar,
+  recentPosts: Array<{ root_text: string }>,
+  sequenceIndex: number
+): { id: string; pillar: CatatanPillar; topic: string } {
+  const pillarPool = TOPIC_BANK_40.filter((t) =>
+    pillar === "soft_sell_bio" ? true : t.pillar === pillar
+  );
+  if (pillarPool.length === 0) return TOPIC_BANK_40[0];
+
+  const scored = pillarPool.map((item) => {
+    const { maxHits, maxRatio } = computeMaxTopicOverlap(item.topic, recentPosts);
+    const isUsed = maxHits >= 3 || (maxHits >= 2 && maxRatio >= 0.35);
+    return { item, maxHits, maxRatio, isUsed };
+  });
+
+  const unused = scored.filter((s) => !s.isUsed);
+  if (unused.length > 0) {
+    return unused[sequenceIndex % unused.length].item;
+  }
+
+  // Jika semua topik pilar sudah pernah dipakai dalam 30 post terakhir, pilih yang paling sedikit tumpang tindih
+  scored.sort((a, b) => a.maxHits - b.maxHits || a.maxRatio - b.maxRatio);
+  const lowestHits = scored[0].maxHits;
+  const tied = scored.filter((s) => s.maxHits === lowestHits);
+  return tied[sequenceIndex % tied.length].item;
+}
+
 export async function generateCatatanCompanyPost(
   config: CatatanAutoConfig,
   recentPosts: Array<{ root_text: string; pillar: string; hook_pattern: string | null; is_winner: boolean }>,
@@ -567,28 +657,11 @@ export async function generateCatatanCompanyPost(
   const todayCount = recentPosts.length;
   const { pillar, contentMode, ctaMode } = computeCatatanRotation(config, sequenceIndex);
 
-  // Pilih topik dari Bank Topik 40 (rotasi anti-repetisi tanpa migrasi SQL)
-  const usedCorpus = recentPosts.map((p) => p.root_text.toLowerCase()).join(" | ");
-  const pillarPool = TOPIC_BANK_40.filter((t) =>
-    pillar === "soft_sell_bio" ? true : t.pillar === pillar
-  );
-  const unusedInPillar = pillarPool.filter((t) => {
-    const words = t.topic
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((w) => w.length >= 5)
-      .slice(0, 3);
-    if (words.length === 0) return true;
-    const hitCount = words.filter((w) => usedCorpus.includes(w)).length;
-    return hitCount < 2;
-  });
-  const selectedTopic =
-    (unusedInPillar.length > 0
-      ? unusedInPillar[sequenceIndex % unusedInPillar.length]
-      : pillarPool[sequenceIndex % Math.max(1, pillarPool.length)]) ?? TOPIC_BANK_40[0];
+  // Pilih topik dari Bank Topik 40 (deteksi overlap per-post dengan stemming ringan, tanpa migrasi SQL)
+  const selectedTopic = selectFreshTopic(pillar, recentPosts, sequenceIndex);
 
   const recentHooksBlock = recentPosts
-    .slice(0, 12)
+    .slice(0, 20)
     .map((p, idx) => `${idx + 1}. [${p.pillar}] ${p.root_text.replace(/\s+/g, " ").slice(0, 120)}`)
     .join("\n");
 
@@ -1155,6 +1228,13 @@ export async function runCatatanCompanyPost(options?: {
       try {
         const jobResult = await runCatatanCompanyJobCycle(jobPhase, postDate, "17:30");
         if (jobResult) {
+          if (process.env.GEMINI_API_KEY) {
+            try {
+              await runQuickCommentReplies(3);
+            } catch {
+              // Non-blocking
+            }
+          }
           return jobResult;
         }
         console.warn(`[catatancompany] Antrean loker kosong untuk ${jobPhase} (${postDate}), fallback ke post reguler.`);
@@ -1178,7 +1258,7 @@ export async function runCatatanCompanyPost(options?: {
       .select("root_text, pillar, hook_pattern, is_winner")
       .eq("status", "published")
       .order("created_at", { ascending: false })
-      .limit(20),
+      .limit(30),
   ]);
 
   const generated = await generateCatatanCompanyPost(
@@ -1296,40 +1376,129 @@ export async function runCatatanCompanyPost(options?: {
   }
 }
 
-async function runQuickCommentReplies(maxReplies = 3): Promise<number> {
+interface PendingCommentCandidate {
+  commentId: string;
+  username: string;
+  text: string;
+  postText: string;
+}
+
+function formatReplyPermissionHint(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  const isPerm =
+    (err instanceof ThreadsReplyApiError && err.isPermissionError) ||
+    /permission|threads_read_replies|not authorized|oauth|access token/i.test(msg);
+  return isPerm
+    ? `${msg} (Pastikan izin threads_read_replies aktif di Meta Developer Portal lalu klik Hubungkan Ulang @catatancompany di /settings)`
+    : msg;
+}
+
+async function collectPendingCommentCandidates(
+  posts: Array<{ rootId: string; postText: string; permalink?: string }>,
+  options: { maxCandidates: number; harvestQuestions?: boolean; maxSensitiveAlerts?: number }
+): Promise<{
+  candidates: PendingCommentCandidate[];
+  sensitiveAlerts: Array<{ username: string; text: string; postUrl: string }>;
+  harvestedQuestions: string[];
+  readError: string | null;
+}> {
+  const candidates: PendingCommentCandidate[] = [];
+  const sensitiveAlerts: Array<{ username: string; text: string; postUrl: string }> = [];
+  const harvestedQuestions: string[] = [];
+  let readError: string | null = null;
+  const maxSensitive = options.maxSensitiveAlerts ?? 0;
+
+  for (const post of posts) {
+    if (candidates.length >= options.maxCandidates || !post.rootId) continue;
+    let items;
+    try {
+      items = await fetchThreadsConversation(post.rootId, "threads_catatancompany", {
+        strict: true,
+        limit: 50,
+      });
+    } catch (err) {
+      if (!readError) readError = formatReplyPermissionHint(err);
+      if (err instanceof ThreadsReplyApiError && err.isPermissionError) {
+        break;
+      }
+      continue;
+    }
+
+    // Ground truth dari /conversation: kumpulkan semua parent comment ID yang sudah dibalas akun sendiri
+    const repliedByMeToIds = new Set(
+      items.filter((i) => i.isOwnedByMe && i.repliedToId).map((i) => i.repliedToId!)
+    );
+
+    for (const rep of items) {
+      if (rep.isOwnedByMe) continue;
+
+      if (
+        options.harvestQuestions &&
+        harvestedQuestions.length < 3 &&
+        rep.text.trim().length >= 18 &&
+        /[?]|gimana|kenapa|mending|cara\b|butuh\b|susah\b/i.test(rep.text)
+      ) {
+        harvestedQuestions.push(
+          safeUnicode(rep.text).replace(/\s+/g, " ").replace(/\u2014|\u2013/g, ",").trim().slice(0, 110)
+        );
+      }
+
+      if (repliedByMeToIds.has(rep.id)) continue;
+
+      if (SENSITIVE_COMMENT_REGEX.test(rep.text)) {
+        if (maxSensitive > 0 && sensitiveAlerts.length < maxSensitive) {
+          sensitiveAlerts.push({
+            username: rep.username,
+            text: rep.text.slice(0, 220),
+            postUrl: post.permalink || "-",
+          });
+        }
+        continue;
+      }
+
+      if (candidates.length >= options.maxCandidates) break;
+      candidates.push({
+        commentId: rep.id,
+        username: rep.username,
+        text: rep.text.slice(0, 260),
+        postText: post.postText.slice(0, 180),
+      });
+    }
+  }
+
+  return { candidates, sensitiveAlerts, harvestedQuestions, readError };
+}
+
+async function runQuickCommentReplies(maxReplies = 3): Promise<{ sent: number; readError: string | null; sendError: string | null }> {
   const sb = getSupabaseAdmin();
   const sinceIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
   const { data: rows } = await sb
     .from("threads_auto_posts")
-    .select("id, root_thread_id, root_text")
+    .select("id, root_thread_id, root_text, permalink")
     .eq("status", "published")
     .gte("created_at", sinceIso)
     .order("created_at", { ascending: false })
-    .limit(4);
+    .limit(10);
 
-  const candidates: Array<{ commentId: string; username: string; text: string; postText: string }> = [];
-  for (const row of rows ?? []) {
-    if (candidates.length >= maxReplies || !row.root_thread_id) continue;
-    const replies = await fetchThreadsReplies(String(row.root_thread_id), "threads_catatancompany");
-    for (const rep of replies) {
-      if (rep.isOwnedByMe || SENSITIVE_COMMENT_REGEX.test(rep.text)) continue;
-      const subReplies = await fetchThreadsReplies(rep.id, "threads_catatancompany");
-      if (subReplies.some((sr) => sr.isOwnedByMe)) continue;
-      candidates.push({
-        commentId: rep.id,
-        username: rep.username,
-        text: rep.text.slice(0, 220),
-        postText: String(row.root_text || "").slice(0, 140),
-      });
-      if (candidates.length >= maxReplies) break;
-    }
+  const { candidates, readError } = await collectPendingCommentCandidates(
+    (rows ?? []).map((r) => ({
+      rootId: String(r.root_thread_id || ""),
+      postText: String(r.root_text || ""),
+      permalink: r.permalink ? String(r.permalink) : undefined,
+    })),
+    { maxCandidates: maxReplies }
+  );
+
+  if (readError) {
+    await sendTelegramReport(`ERROR Baca Komentar Threads @catatancompany (quick)\nDetail: ${readError}`);
   }
-  if (candidates.length === 0) return 0;
+  if (candidates.length === 0) return { sent: 0, readError, sendError: null };
 
   const replyPrompt = `Balas singkat dan chill (1 kalimat maks 140 karakter, santai Bahasa Indonesia, boleh 1 emoji relevan, tanpa em-dash/harga/link/markdown):\n${candidates.map((c, i) => `${i + 1}. [id:${c.commentId}] @${c.username}: "${c.text}"`).join("\n")}\nJSON valid saja: { "replies": [{ "commentId": "...", "text": "..." }] }`;
   const generated = await callGeminiJson<{ replies?: Array<{ commentId?: string; text?: string }> }>(replyPrompt);
   const validIds = new Set(candidates.map((c) => c.commentId));
   let sent = 0;
+  let sendError: string | null = null;
   for (const item of (generated.replies ?? []).slice(0, maxReplies)) {
     const cid = String(item.commentId || "").trim();
     const txt = safeUnicode(String(item.text || "")).replace(/\u2014|\u2013/g, ",").replace(/\*\*([^*]+)\*\*/g, "$1").trim().slice(0, 180);
@@ -1337,11 +1506,16 @@ async function runQuickCommentReplies(maxReplies = 3): Promise<number> {
     try {
       await replyToThreadsComment(cid, txt, "threads_catatancompany");
       sent += 1;
-    } catch {
-      // Lanjut
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[catatancompany] Gagal balas komentar ${cid}:`, msg);
+      if (!sendError) sendError = msg;
     }
   }
-  return sent;
+  if (sendError) {
+    await sendTelegramReport(`ERROR Balas Komentar Threads @catatancompany (quick)\nDetail: ${sendError}`);
+  }
+  return { sent, readError, sendError };
 }
 
 export function computeMedian(values: number[]): number {
@@ -1711,13 +1885,16 @@ Kembalikan HANYA JSON valid:
 
   // 5. Auto-reply maks 10 komentar ringan + panen pertanyaan audiens -> bahan topik otomatis!
   let autoRepliedCount = 0;
+  let replyReadError: string | null = null;
+  let replySendErrorsCount = 0;
+  let replySendErrorSample: string | null = null;
   const sensitiveAlerts: Array<{ username: string; text: string; postUrl: string }> = [];
   const harvestedQuestions: string[] = [];
   if (periodType === "daily" && process.env.GEMINI_API_KEY) {
     const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000;
     const recentForReplies = syncedPosts
       .filter((p) => new Date(p.created_at).getTime() >= threeDaysAgo && Boolean(p.id))
-      .slice(0, 8);
+      .slice(0, 15);
     const dbMap = new Map(
       (posts ?? []).map((r) => [
         String(r.id),
@@ -1725,49 +1902,21 @@ Kembalikan HANYA JSON valid:
       ])
     );
 
-    const candidates: Array<{ commentId: string; username: string; text: string; postText: string }> = [];
-    for (const p of recentForReplies) {
-      if (candidates.length >= 10) break;
-      const meta = dbMap.get(p.id);
-      if (!meta?.rootId) continue;
-      const replies = await fetchThreadsReplies(meta.rootId, "threads_catatancompany");
-      for (const rep of replies) {
-        if (rep.isOwnedByMe) continue;
-        // Panen pertanyaan/keresahan audiens untuk flywheel demand -> ide konten berikutnya
-        if (
-          harvestedQuestions.length < 3 &&
-          rep.text.trim().length >= 18 &&
-          /[?]|gimana|kenapa|mending|cara\b|butuh\b|susah\b/i.test(rep.text)
-        ) {
-          harvestedQuestions.push(
-            safeUnicode(rep.text).replace(/\s+/g, " ").replace(/\u2014|\u2013/g, ",").trim().slice(0, 110)
-          );
-        }
-        // Cek apakah kita sudah pernah membalas komentar ini (ground truth dari API)
-        const subReplies = await fetchThreadsReplies(rep.id, "threads_catatancompany");
-        if (subReplies.some((sr) => sr.isOwnedByMe)) continue;
-
-        // Filter komentar sensitif / potensi leads -> kirim ke Telegram untuk dibalas manual
-        if (SENSITIVE_COMMENT_REGEX.test(rep.text)) {
-          if (sensitiveAlerts.length < 10) {
-            sensitiveAlerts.push({
-              username: rep.username,
-              text: rep.text.slice(0, 220),
-              postUrl: meta.permalink || "-",
-            });
-          }
-          continue;
-        }
-
-        if (candidates.length >= 10) break;
-        candidates.push({
-          commentId: rep.id,
-          username: rep.username,
-          text: rep.text.slice(0, 260),
-          postText: p.root_text.slice(0, 180),
-        });
-      }
-    }
+    const collected = await collectPendingCommentCandidates(
+      recentForReplies.map((p) => {
+        const meta = dbMap.get(p.id);
+        return {
+          rootId: meta?.rootId || "",
+          postText: p.root_text,
+          permalink: meta?.permalink || undefined,
+        };
+      }),
+      { maxCandidates: 10, harvestQuestions: true, maxSensitiveAlerts: 10 }
+    );
+    replyReadError = collected.readError;
+    sensitiveAlerts.push(...collected.sensitiveAlerts);
+    harvestedQuestions.push(...collected.harvestedQuestions);
+    const candidates = collected.candidates;
 
     if (candidates.length > 0) {
       try {
@@ -1804,12 +1953,18 @@ Kembalikan HANYA JSON valid:
           try {
             await replyToThreadsComment(cid, txt, "threads_catatancompany");
             autoRepliedCount += 1;
-          } catch {
-            // Lanjut ke komentar berikutnya
+          } catch (err) {
+            replySendErrorsCount += 1;
+            const msg = err instanceof Error ? err.message : String(err);
+            console.error(`[catatancompany] Gagal balas komentar ${cid}:`, msg);
+            if (!replySendErrorSample) replySendErrorSample = msg;
           }
         }
-      } catch {
-        // Non-blocking
+      } catch (err) {
+        replySendErrorsCount += 1;
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("[catatancompany] Gagal generate balasan komentar:", msg);
+        if (!replySendErrorSample) replySendErrorSample = msg;
       }
     }
   }
@@ -1890,6 +2045,10 @@ Kembalikan HANYA JSON valid:
     ...(bestPillar ? [`Pilar Terbaik: ${bestPillar.key} (${bestPillar.avg} avg views)`] : []),
     ...(bestSlot ? [`Jam Terbaik: ${bestSlot.key} (${bestSlot.avg} avg views)`] : []),
     ...(autoRepliedCount > 0 ? [`Auto-Reply Komentar: ${autoRepliedCount} balasan terkirim`] : []),
+    ...(replyReadError ? [`PERINGATAN BACA KOMENTAR: ${replyReadError}`] : []),
+    ...(replySendErrorsCount > 0
+      ? [`PERINGATAN KIRIM BALASAN (${replySendErrorsCount}): ${replySendErrorSample || "Gagal kirim reply"}`]
+      : []),
     "",
     `Ringkasan:\n${reportSummary}`,
   ];
@@ -1943,6 +2102,8 @@ Kembalikan HANYA JSON valid:
     kpiLeveledUp,
     winnerCount,
     autoRepliedCount,
+    replyReadError,
+    replySendErrorsCount,
     sensitiveAlertsCount: sensitiveAlerts.length,
     kpiUpgradeProposal,
     winningPatterns,

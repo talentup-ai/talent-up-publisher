@@ -44,7 +44,7 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
    - Gunakan header `LinkedIn-Version: 202602` (jangan downgrade ke `202502` yang sudah inactive).
    - **Little Text Format Escaping:** Semua teks `commentary` wajib melewati `escapeLinkedInCommentary()` (escape `\|{}@[]()<>*_~`) agar LinkedIn tidak memotong teks secara diam-diam saat bertemu tanda kurung `(`.
 3. **Threads (`src/lib/publishers/threads.ts`, `src/lib/threads-utils.ts`, `src/lib/threads-digest.ts`):**
-   - OAuth wajib menyertakan `threads_basic,threads_content_publish,threads_manage_replies`.
+   - OAuth wajib menyertakan `threads_basic,threads_content_publish,threads_read_replies,threads_manage_replies,threads_manage_insights`.
    - Tulisan >490 karakter otomatis dipecah (`splitIntoThreadChunks`) menjadi utas bersambung menggunakan `reply_to_id`.
    - **Threads Daily Digest (`JustInCareer:`):** Jalan 1x/hari (15:00 WIB / `0 8 * * *` UTC; catatan: schedule GitHub Actions bisa bergeser saat antrean padat) via `.github/workflows/cron-threads-digest.yml` -> `POST /api/cron/threads-daily-digest` dengan tabel `threads_daily_digests`.
      - Format: 1 Root Hook (`JustInCareer: ...` sesuai konteks tren, ditutup frasa santai seperti *"cus kita bahas"*) + 4–5 Reply bernomor (`1.`, `2.`, `3.`, ...) per poin (<=490 karakter/reply).

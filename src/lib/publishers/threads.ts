@@ -271,20 +271,44 @@ export interface ThreadsCommentItem {
   username: string;
   timestamp: string;
   isOwnedByMe: boolean;
+  isReply?: boolean;
+  repliedToId?: string;
 }
 
-export async function fetchThreadsReplies(
+export class ThreadsReplyApiError extends Error {
+  code?: number;
+  isPermissionError: boolean;
+  constructor(message: string, code?: number) {
+    super(message);
+    this.name = "ThreadsReplyApiError";
+    this.code = code;
+    this.isPermissionError =
+      code === 10 ||
+      code === 200 ||
+      code === 190 ||
+      /permission|threads_read_replies|not authorized|oauth|access token/i.test(message);
+  }
+}
+
+export async function fetchThreadsConversation(
   threadId: string,
-  provider: OAuthProvider = "threads_catatancompany"
+  provider: OAuthProvider = "threads_catatancompany",
+  options?: { strict?: boolean; limit?: number }
 ): Promise<ThreadsCommentItem[]> {
   try {
     const token = await getDecryptedOAuthToken(provider);
-    if (!token) return [];
+    if (!token) {
+      if (options?.strict) {
+        throw new ThreadsReplyApiError(`Akun ${provider} belum terhubung.`);
+      }
+      return [];
+    }
     const ownUsername = String(token.metadata.threads_username || "").toLowerCase();
+    const safeLimit = Math.max(1, Math.min(100, options?.limit ?? 50));
 
     const url = `${THREADS_BASE}/${encodeURIComponent(
       threadId
-    )}/replies?fields=id,text,username,timestamp,is_reply_owned_by_me&access_token=${encodeURIComponent(
+    )}/conversation?fields=id,text,username,timestamp,is_reply,is_reply_owned_by_me,replied_to&limit=${safeLimit}&access_token=${encodeURIComponent(
       token.accessToken
     )}`;
     const res = await fetch(url);
@@ -294,15 +318,34 @@ export async function fetchThreadsReplies(
         text?: string;
         username?: string;
         timestamp?: string;
+        is_reply?: boolean;
         is_reply_owned_by_me?: boolean;
+        replied_to?: { id?: string } | string;
       }>;
+      error?: { message?: string; code?: number };
     };
-    if (!res.ok) return [];
+    if (!res.ok) {
+      const errMsg = data.error?.message || res.statusText || `HTTP ${res.status}`;
+      const errCode = data.error?.code;
+      const wrapped = new ThreadsReplyApiError(
+        `Gagal baca komentar Threads (${threadId}): ${errMsg}${errCode ? ` [code ${errCode}]` : ""}`,
+        errCode
+      );
+      console.error("[threads]", wrapped.message);
+      if (options?.strict) throw wrapped;
+      return [];
+    }
 
     return (data.data ?? [])
       .filter((r) => Boolean(r.id) && Boolean(r.text?.trim()))
       .map((r) => {
         const uname = String(r.username || "");
+        const repliedToId =
+          typeof r.replied_to === "string"
+            ? r.replied_to
+            : r.replied_to?.id
+            ? String(r.replied_to.id)
+            : undefined;
         return {
           id: String(r.id),
           text: String(r.text || ""),
@@ -311,11 +354,29 @@ export async function fetchThreadsReplies(
           isOwnedByMe:
             Boolean(r.is_reply_owned_by_me) ||
             (Boolean(ownUsername) && uname.toLowerCase() === ownUsername),
+          isReply: r.is_reply,
+          repliedToId,
         };
       });
-  } catch {
+  } catch (err) {
+    if (err instanceof ThreadsReplyApiError) {
+      if (options?.strict) throw err;
+      return [];
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[threads] fetchThreadsConversation(${threadId}) error:`, msg);
+    if (options?.strict) {
+      throw new ThreadsReplyApiError(`Gagal baca komentar Threads (${threadId}): ${msg}`);
+    }
     return [];
   }
+}
+
+export async function fetchThreadsReplies(
+  threadId: string,
+  provider: OAuthProvider = "threads_catatancompany"
+): Promise<ThreadsCommentItem[]> {
+  return fetchThreadsConversation(threadId, provider, { strict: false });
 }
 
 export async function replyToThreadsComment(
