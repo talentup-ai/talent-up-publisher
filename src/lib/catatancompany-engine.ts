@@ -1741,19 +1741,29 @@ async function collectPendingCommentCandidates(
   return { candidates, sensitiveAlerts, harvestedQuestions, sentimentCounts, readError };
 }
 
-async function runQuickCommentReplies(maxReplies = 3): Promise<{ sent: number; readError: string | null; sendError: string | null }> {
+export async function runQuickCommentReplies(
+  maxReplies = 3,
+  options?: { windowMinutes?: number; maxPosts?: number; alertOnReadError?: boolean }
+): Promise<{ sent: number; readError: string | null; sendError: string | null }> {
   const sb = getSupabaseAdmin();
-  const sinceIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const windowMs = (options?.windowMinutes ?? 48 * 60) * 60 * 1000;
+  const maxPosts = options?.maxPosts ?? 10;
+  const alertOnReadError = options?.alertOnReadError ?? true;
+  const sinceIso = new Date(Date.now() - windowMs).toISOString();
   const { data: rows } = await sb
     .from("threads_auto_posts")
     .select("id, root_thread_id, root_text, permalink")
     .eq("status", "published")
     .gte("created_at", sinceIso)
     .order("created_at", { ascending: false })
-    .limit(10);
+    .limit(maxPosts);
+
+  if (!rows || rows.length === 0) {
+    return { sent: 0, readError: null, sendError: null };
+  }
 
   const { candidates, readError } = await collectPendingCommentCandidates(
-    (rows ?? []).map((r) => ({
+    rows.map((r) => ({
       rootId: String(r.root_thread_id || ""),
       postText: String(r.root_text || ""),
       permalink: r.permalink ? String(r.permalink) : undefined,
@@ -1761,7 +1771,7 @@ async function runQuickCommentReplies(maxReplies = 3): Promise<{ sent: number; r
     { maxCandidates: maxReplies }
   );
 
-  if (readError) {
+  if (readError && alertOnReadError) {
     await sendTelegramReport(`ERROR Baca Komentar Threads @catatancompany (quick)\nDetail: ${readError}`);
   }
   if (candidates.length === 0) return { sent: 0, readError, sendError: null };

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated, verifyCronSecret } from "@/lib/auth";
-import { sendTelegramReport } from "@/lib/catatancompany-engine";
+import { runQuickCommentReplies, sendTelegramReport } from "@/lib/catatancompany-engine";
 import { executePlatformJob } from "@/lib/publishers";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -133,9 +133,26 @@ export async function POST(request: Request) {
       }
     }
 
+    // Gerbang Jam Pertama: cek cepat komentar baru pada post @catatancompany (< 90 menit)
+    // tanpa menambah menit GitHub Actions, hanya jalan jika sisa budget >= 15 detik.
+    let firstHourRepliesSent = 0;
+    if (process.env.GEMINI_API_KEY && 50_000 - (Date.now() - startedAt) >= 15_000) {
+      try {
+        const replyCheck = await runQuickCommentReplies(3, {
+          windowMinutes: 90,
+          maxPosts: 3,
+          alertOnReadError: false,
+        });
+        firstHourRepliesSent = replyCheck.sent;
+      } catch {
+        // Non-blocking: jangan ganggu alur publish utama
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       processed: results.length,
+      firstHourRepliesSent,
       results,
       timestamp: nowIso,
     });
