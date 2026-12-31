@@ -273,6 +273,27 @@ CREATE TABLE IF NOT EXISTS job_post_queue (
 CREATE INDEX IF NOT EXISTS idx_job_post_queue_status ON job_post_queue (status, industry, posted_date DESC);
 CREATE INDEX IF NOT EXISTS idx_job_post_queue_paired ON job_post_queue (paired_primary_id);
 
+-- 8f. Antrean IG Reels @catatancompany (dipisah dari render subuh vs publish tepat 19:00 WIB)
+CREATE TABLE IF NOT EXISTS catatancompany_reels_queue (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  video_url TEXT NOT NULL,
+  r2_key TEXT NOT NULL DEFAULT '',
+  caption TEXT NOT NULL DEFAULT '',
+  hook_title TEXT NOT NULL DEFAULT 'Reels Drama Kantor',
+  segment TEXT NOT NULL DEFAULT 'editorial_growth',
+  slot TEXT NOT NULL DEFAULT '19:00',
+  scheduled_at TIMESTAMPTZ NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'published', 'failed')),
+  media_id TEXT,
+  permalink TEXT,
+  error_message TEXT,
+  published_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cc_reels_queue_due ON catatancompany_reels_queue (status, scheduled_at ASC);
+
 -- 9. Keamanan: aktifkan RLS (blokir akses publik anon) & berikan izin penuh khusus ke service_role
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oauth_tokens ENABLE ROW LEVEL SECURITY;
@@ -285,6 +306,7 @@ ALTER TABLE threads_auto_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE threads_auto_posts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE threads_auto_evaluations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE job_post_queue ENABLE ROW LEVEL SECURITY;
+ALTER TABLE catatancompany_reels_queue ENABLE ROW LEVEL SECURITY;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;

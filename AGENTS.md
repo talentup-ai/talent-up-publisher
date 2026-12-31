@@ -16,7 +16,10 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 - **Framework:** Next.js 15 (App Router, TypeScript, Tailwind CSS v4).
 - **Database & Storage:** **Supabase** (`supabase/schema.sql`) — menggunakan **Supabase Storage** (bucket publik `videos`, batas maks 50 MB/file, gratis tanpa kartu kredit). **Cloudflare R2 sudah tidak dipakai** (file `src/lib/r2.ts` dipertahankan sebagai adapter ke Supabase Storage agar import tetap konsisten).
 - **Auto-Cleanup:** File media sementara di Supabase Storage (`r2_key` dan seluruh slide di `posts.media_items`) wajib otomatis dihapus lewat `deleteR2Objects()` setelah semua `platform_jobs` untuk post tersebut mencapai status terminal sukses (`published`, `scheduled_native`, `sent_to_draft`).
-- **Cron 24/7:** `.github/workflows/cron-publish.yml` memanggil `POST /api/cron/publish` setiap 15 menit. Query hanya mengambil job yang **sudah jatuh tempo (`scheduled_at <= now`)** agar jadwal masa depan tidak memenuhi kuota batch dan tetap bisa digeser di Kalender. Job sosial media dijalankan **paralel (`Promise.allSettled`, limit 10 job/batch)** agar semua platform selesai dalam 1 run, diikuti `portfolio_article` (45s time-budget guard agar aman di batas 60s Vercel Hobby).
+- **Cron 24/7 (Hybrid Prep + Publish — Free & Tepat Menit):**
+  - **Preparation (GitHub Actions):** `.github/workflows/prep-morning-batch.yml` adalah **satu-satunya workflow GitHub Actions** di repo ini. Jalan **Sen/Rab/Jum `03:17 WIB` (`17 20 * * 0,2,4` UTC)** secara berantai (`scan-jobs` → `needs: scan-jobs` → `render-reels` dengan `REELS_MODE=enqueue`). Video MP4 di-upload ke Supabase Storage dan masuk tabel `catatancompany_reels_queue` untuk tayang tepat `19:00 WIB`.
+  - **Publish / Alarm HTTP (`cron-job.org` gratis):** Semua endpoint `curl POST` dipicu tepat menit oleh `cron-job.org` (tidak lagi membebani GitHub Actions): `/api/cron/publish` (tiap 15/30 mnt, query `scheduled_at <= now`, paralel `Promise.allSettled`, limit 10 job/batch, budget 42s sosmed / 50s total), `/api/cron/threads-daily-digest` (`15:00 WIB`), `/api/cron/catatancompany-post` (`07:00, 11:00, 13:00, 17:30, 20:00 WIB`), `/api/cron/catatancompany-reels-publish` (Sen/Rab/Jum `19:00 WIB`), `/api/cron/catatancompany-carousel` (Sel/Kam/Min `20:30 WIB`), dan `/api/cron/catatancompany-evaluate` (`21:30` harian, `22:00` Min, `22:15` tgl 1).
+  - Template reusable arsitektur ini tersimpan di `docs/WORKFLOW_TEMPLATE.md`.
 - **Platform Aktif:** Instagram Reels (`instagram` Main Feed + `instagram_trial` Trial Reels), Facebook Reels/Photo, LinkedIn, TikTok, Threads, dan Artikel Portfolio. **YouTube Shorts sudah dihapus sepenuhnya** dari UI, OAuth, API, publisher, dan schema.
 
 ## 2B. Perintah Dev, Build & Struktur Folder Penting
@@ -30,7 +33,8 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
   - `src/components/` — komponen UI (`BatchUploader`, `ImagePostUploader`, `CalendarView`, `QueueView`, `SettingsView`, `TextFormatToolbar`, dll).
   - `src/lib/` — helper inti (`supabase.ts`, `crypto.ts`, `auth.ts`, `r2.ts`, `ai-article.ts`, `threads-digest.ts`, `threads-utils.ts`, `types.ts`) dan `src/lib/publishers/` (`meta.ts`, `linkedin.ts`, `tiktok.ts`, `threads.ts`, `portfolio.ts`, `index.ts`).
   - `supabase/schema.sql` — skema database PostgreSQL + RLS + storage bucket `videos`.
-  - `.github/workflows/` — cron terjadwal GitHub Actions (`cron-publish.yml`, `cron-threads-digest.yml`).
+  - `.github/workflows/` — 1 workflow preparation berantai (`prep-morning-batch.yml`).
+  - `docs/WORKFLOW_TEMPLATE.md` — blueprint reusable Hybrid Prep + Publish untuk dicopy ke project lain.
 
 ---
 
@@ -46,7 +50,7 @@ Dokumen ini berisi aturan teknis, arsitektur, preferensi desain, dan larangan ya
 3. **Threads (`src/lib/publishers/threads.ts`, `src/lib/threads-utils.ts`, `src/lib/threads-digest.ts`):**
    - OAuth wajib menyertakan `threads_basic,threads_content_publish,threads_read_replies,threads_manage_replies,threads_manage_insights`.
    - Tulisan >490 karakter otomatis dipecah (`splitIntoThreadChunks`) menjadi utas bersambung menggunakan `reply_to_id`.
-   - **Threads Daily Digest (`JustInCareer:`):** Jalan 1x/hari (15:00 WIB / `0 8 * * *` UTC; catatan: schedule GitHub Actions bisa bergeser saat antrean padat) via `.github/workflows/cron-threads-digest.yml` -> `POST /api/cron/threads-daily-digest` dengan tabel `threads_daily_digests`.
+   - **Threads Daily Digest (`JustInCareer:`):** Jalan 1x/hari (`15:00 WIB`, dipicu via `cron-job.org`) -> `POST /api/cron/threads-daily-digest` dengan tabel `threads_daily_digests`. Jika token `threads` (`@nugrohoamdal`) tidak terhubung/diputus, publish Threads otomatis di-skip tanpa error dan cross-post LinkedIn tetap jalan normal.
      - Format: 1 Root Hook (`JustInCareer: ...` sesuai konteks tren, ditutup frasa santai seperti *"cus kita bahas"*) + 4–5 Reply bernomor (`1.`, `2.`, `3.`, ...) per poin (<=490 karakter/reply).
      - **Cross-post LinkedIn Otomatis (non-blocking):** Setelah utas Threads sukses tayang, `formatDigestForLinkedIn()` menggabungkan hook + reply dan mengganti kata `thread`/`threads` menjadi `LinkedIn`, lalu dipublish via `publishLinkedInTextPost()` (`LinkedIn-Version: 202602`).
      - Diksi paten Threads: pakai `jobseeker` (bukan "pencari kerja"), `info dari sosmed` (bukan "pesan singkat"), `in this economy` (bukan "peluang ini"), `cus kita bahas` (bukan "simak ringkasannya").

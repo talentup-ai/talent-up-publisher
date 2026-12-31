@@ -1,0 +1,72 @@
+name: Morning Preparation Batch (Jobs + Reels)
+
+on:
+  schedule:
+    # Senin, Rabu, Jumat jam 03:17 WIB (Minggu, Selasa, Kamis 20:17 UTC)
+    # Jam sepi global + menit ganjil agar bebas antrean GitHub Actions
+    - cron: "17 20 * * 0,2,4"
+  workflow_dispatch:
+    inputs:
+      monetize_mode:
+        description: "grow (0% jualan, fokus followers) atau sell (aktifkan Komen AI)"
+        required: false
+        default: "grow"
+      reels_mode:
+        description: "enqueue (jadwalkan tayang 19:00 WIB) atau publish (tayang sekarang)"
+        required: false
+        default: "enqueue"
+
+jobs:
+  # Stage 1: Scan & validasi lowongan kerja -> simpan ke Supabase (job_post_queue)
+  scan-jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Scan & Validate Public Jobs -> Sync Supabase
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL atau CRON_SECRET belum diset di GitHub Repository Secrets."
+            exit 1
+          fi
+          node .agents/skills/valid-job-finder/scan-jobs.mjs --sync --limit 16
+
+  # Stage 2: Langsung jalan setelah scan-jobs selesai -> render MP4 + upload & jadwalkan 19:00 WIB
+  render-reels:
+    needs: scan-jobs
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install ffmpeg & verify Chrome
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-color-emoji
+          which google-chrome || which chromium || which chromium-browser
+
+      - name: Render, Upload & Enqueue IG Reels @catatancompany (19:00 WIB)
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REELS_SLOT: "19:00"
+          MONETIZE_MODE: ${{ github.event.inputs.monetize_mode || 'grow' }}
+          REELS_MODE: ${{ github.event.inputs.reels_mode || 'enqueue' }}
+        run: node scripts/reels-worker/run-reels.mjs

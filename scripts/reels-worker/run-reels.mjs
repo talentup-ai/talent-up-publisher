@@ -38,6 +38,20 @@ const CRON_SECRET = (process.env.CRON_SECRET || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const SLOT = process.env.REELS_SLOT || "manual";
 const MONETIZE_MODE = process.env.MONETIZE_MODE === "sell" ? "sell" : "grow";
+const REELS_MODE = process.env.REELS_MODE === "enqueue" ? "enqueue" : "publish";
+
+function getToday1900WibIso() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === "year")?.value;
+  const m = parts.find((p) => p.type === "month")?.value;
+  const d = parts.find((p) => p.type === "day")?.value;
+  return new Date(`${y}-${m}-${d}T19:00:00+07:00`).toISOString();
+}
 const DRY_RUN = process.env.DRY_RUN === "1";
 const NO_TTS = process.env.NO_TTS === "1";
 const MOCK_DATA_REEL = process.env.MOCK_DATA_REEL === "1";
@@ -513,10 +527,13 @@ async function main() {
     const putRes = await fetch(upData.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: fs.readFileSync(outMp4) });
     if (!putRes.ok) throw new Error(`Upload MP4 gagal: HTTP ${putRes.status}`);
 
+    const scheduledAt = REELS_MODE === "enqueue" ? getToday1900WibIso() : undefined;
     const pubRes = await fetch(`${APP_URL}/api/cron/catatancompany-reels-publish`, {
       method: "POST",
       headers: { Authorization: `Bearer ${CRON_SECRET}`, "Content-Type": "application/json" },
       body: JSON.stringify({
+        mode: REELS_MODE,
+        scheduledAt,
         videoUrl: upData.publicUrl,
         r2Key: upData.r2Key,
         caption: script.captionLines,
@@ -526,8 +543,8 @@ async function main() {
       }),
     });
     const pubData = await pubRes.json();
-    if (!pubRes.ok) throw new Error(`Publish Reels gagal: ${JSON.stringify(pubData)}`);
-    console.log("PUBLISHED:", JSON.stringify(pubData));
+    if (!pubRes.ok) throw new Error(`${REELS_MODE === "enqueue" ? "Enqueue" : "Publish"} Reels gagal: ${JSON.stringify(pubData)}`);
+    console.log(REELS_MODE === "enqueue" ? "QUEUED:" : "PUBLISHED:", JSON.stringify(pubData));
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
