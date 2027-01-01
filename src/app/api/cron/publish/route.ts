@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated, verifyCronSecret } from "@/lib/auth";
-import { runQuickCommentReplies, sendTelegramReport } from "@/lib/catatancompany-engine";
+import {
+  runCatatanCompanyPost,
+  runQuickCommentReplies,
+  sendTelegramReport,
+} from "@/lib/catatancompany-engine";
 import { executePlatformJob } from "@/lib/publishers";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -149,10 +153,54 @@ export async function POST(request: Request) {
       }
     }
 
+    // Auto-Retry Catch-Up @catatancompany Threads: jika slot 07:00/11:00/13:00/17:30/20:00
+    // terlewat atau timeout 12-50 menit sebelumnya, coba jalankan ulang otomatis (non-blocking).
+    let retriedCatatanSlot: string | null = null;
+    if (50_000 - (Date.now() - startedAt) >= 22_000 && wibHour >= 0 && wibMin >= 0) {
+      const nowMins = wibHour * 60 + wibMin;
+      const ccSlots: Array<{ label: string; mins: number }> = [
+        { label: "07:00", mins: 7 * 60 },
+        { label: "11:00", mins: 11 * 60 },
+        { label: "13:00", mins: 13 * 60 },
+        { label: "17:30", mins: 17 * 60 + 30 },
+        { label: "20:00", mins: 20 * 60 },
+      ];
+      const missedCandidate = ccSlots.find((s) => nowMins - s.mins >= 12 && nowMins - s.mins <= 50);
+      if (missedCandidate) {
+        const todayWib = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Jakarta",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
+        const { data: existingSlot } = await sb
+          .from("threads_auto_posts")
+          .select("id")
+          .eq("post_date", todayWib)
+          .eq("slot_label", missedCandidate.label)
+          .eq("status", "published")
+          .limit(1)
+          .maybeSingle();
+
+        if (!existingSlot) {
+          try {
+            await runCatatanCompanyPost({
+              force: false,
+              slotLabel: missedCandidate.label,
+            });
+            retriedCatatanSlot = missedCandidate.label;
+          } catch {
+            // Non-blocking: biarkan tick berikutnya (+15 mnt) mencoba lagi jika masih dalam jendela 50 mnt
+          }
+        }
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       processed: results.length,
       firstHourRepliesSent,
+      retriedCatatanSlot,
       results,
       timestamp: nowIso,
     });
