@@ -66,7 +66,7 @@ const PROVIDERS: Array<{
   },
   {
     id: "threads",
-    title: "Threads (Video & Auto-Split Utas Teks)",
+    title: "Threads (Akun Utama — Talent Hub)",
     subtitle: "Publish video & tulisan (otomatis terpecah jadi beberapa utas jika >500 karakter).",
     envHint: "THREADS_APP_ID & THREADS_APP_SECRET",
   },

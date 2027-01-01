@@ -181,14 +181,20 @@ export async function syncJobsToQueue(jobs: ValidJobInput[]): Promise<{
   const cleanRows: Array<Record<string, unknown>> = [];
   let skippedInvalid = 0;
 
-  // Query existing queued industries so new second arrivals naturally serve as same-industry backup
+  // Query existing queued/backup rows; if >= 3 manual owner jobs are queued, keep auto-scanned arrivals as backup
   const { data: existingQueued } = await sb
     .from("job_post_queue")
-    .select("industry")
+    .select("industry, source_ats, status")
     .in("status", ["queued", "backup"]);
   const seenIndustry = new Set<string>(
     (existingQueued ?? []).map((r) => String((r as { industry: string }).industry || "").toLowerCase())
   );
+  const manualQueuedCount = (existingQueued ?? []).filter(
+    (r) =>
+      (r as { status?: string; source_ats?: string }).status === "queued" &&
+      (r as { status?: string; source_ats?: string }).source_ats === "manual"
+  ).length;
+  const preferBackupForAuto = manualQueuedCount >= 3;
 
   let queuedCount = 0;
   let backupCount = 0;
@@ -209,7 +215,9 @@ export async function syncJobsToQueue(jobs: ValidJobInput[]): Promise<{
 
     const dedupKey = raw.dedup_key || buildJobDedupKey(company, title, applyUrl || applyEmail || "");
     const indLow = industry.toLowerCase();
-    const status: JobQueueStatus = seenIndustry.has(indLow) ? "backup" : "queued";
+    const isManual = String(raw.source_ats || "").toLowerCase() === "manual";
+    const status: JobQueueStatus =
+      !isManual && (preferBackupForAuto || seenIndustry.has(indLow)) ? "backup" : "queued";
     seenIndustry.add(indLow);
     if (status === "queued") queuedCount++;
     else backupCount++;

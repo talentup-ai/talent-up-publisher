@@ -97,7 +97,7 @@ export async function POST(request: Request) {
         source_links: candidates.map((c) => c.link),
         source_titles: candidates.map((c) => c.title),
         status: "published",
-        error_message: threadsSkipped ? "Threads @nugrohoamdal diputus/pause (LinkedIn tetap jalan)." : null,
+        error_message: threadsSkipped ? "Threads akun utama (Talent Hub) belum terhubung (LinkedIn tetap jalan)." : null,
       },
       { onConflict: "digest_date" }
     );

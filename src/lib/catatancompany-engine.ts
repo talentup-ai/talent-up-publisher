@@ -1201,20 +1201,33 @@ async function runCatatanCompanyJobCycle(
   const sb = getSupabaseAdmin();
 
   if (phase === "day1") {
+    // Prioritaskan loker manual dari owner (source_ats = 'manual') yang jadwalnya sudah jatuh tempo (posted_date <= hari ini),
+    // lalu lanjut ke loker hasil scanner otomatis untuk slot kosong berikutnya.
     const { data: queuedRows, error } = await sb
       .from("job_post_queue")
       .select("*")
       .eq("status", "queued")
-      .order("posted_date", { ascending: false })
+      .or(`posted_date.is.null,posted_date.lte.${postDate}`)
+      .order("posted_date", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: true })
-      .limit(10);
+      .limit(20);
 
     if (error) {
       throw new Error(`Query job_post_queue Day 1 gagal: ${error.message}`);
     }
 
+    const orderedQueue = [...((queuedRows ?? []) as JobQueueRow[])].sort((a, b) => {
+      const aManual = a.source_ats === "manual" ? 0 : 1;
+      const bManual = b.source_ats === "manual" ? 0 : 1;
+      if (aManual !== bManual) return aManual - bManual;
+      const aDate = a.posted_date || "9999-12-31";
+      const bDate = b.posted_date || "9999-12-31";
+      if (aDate !== bDate) return aDate.localeCompare(bDate);
+      return a.created_at.localeCompare(b.created_at);
+    });
+
     let chosen: JobQueueRow | null = null;
-    for (const row of (queuedRows ?? []) as JobQueueRow[]) {
+    for (const row of orderedQueue) {
       const check = await verifyJobLive(row);
       if (check.valid) {
         chosen = row;

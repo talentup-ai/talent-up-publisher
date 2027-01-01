@@ -110,7 +110,7 @@ GRANT ALL PRIVILEGES ON TABLE media_publish_queue TO service_role;
 | Nama Job | Endpoint Path | Jadwal (`Asia/Jakarta`) | Keterangan |
 | :--- | :--- | :--- | :--- |
 | `TU - Publish Queue` | `/api/cron/publish` | Tiap **15 menit** (`:00,:15,:30,:45`) | Manual post Talent Up + H-7 cek OAuth (`09:00`) |
-| `TU - JustInCareer Digest` | `/api/cron/threads-daily-digest` | Setiap hari **`15:00`** | LinkedIn jalan; Threads `@nugrohoamdal` otomatis skip jika token diputus |
+| `TU - JustInCareer Digest` | `/api/cron/threads-daily-digest` | Setiap hari **`15:00`** | LinkedIn + Threads akun utama (Talent Hub); skip otomatis jika token diputus |
 | `CC - Threads 07:00` | `/api/cron/catatancompany-post?slot=07:00` | Setiap hari **`07:00`** | Threads `@catatancompany` slot 1 |
 | `CC - Threads 11:00` | `/api/cron/catatancompany-post?slot=11:00` | Setiap hari **`11:00`** | Threads `@catatancompany` slot 2 |
 | `CC - Threads 13:00` | `/api/cron/catatancompany-post?slot=13:00` | Setiap hari **`13:00`** | Threads `@catatancompany` slot 3 |
