@@ -208,6 +208,14 @@ export async function GET(
               `IG Business/Creator @catatancompany belum ditemukan pada Page "${fbPageName || "-"}". Pastikan IG @catatancompany sudah tipe Professional & terhubung ke FB Page Catatan Company.`
             );
           }
+        } else {
+          const igLower = igUsername.toLowerCase();
+          const fbLower = fbPageName.toLowerCase();
+          if (igLower.includes("catatan") || fbLower.includes("catatan")) {
+            throw new Error(
+              `Page "Talent Up ID" / IG "@talent_up_id" belum terdeteksi (yang terbaca justru ${accountName}). Pastikan saat login OAuth kamu mencentang Page "Talent Up ID", IG "@talent_up_id", dan biarkan "Catatan Company" ikut tercentang juga.`
+            );
+          }
         }
 
         await saveOAuthToken({
