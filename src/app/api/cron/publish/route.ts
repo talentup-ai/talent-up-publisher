@@ -153,11 +153,19 @@ export async function POST(request: Request) {
       }
     }
 
-    // Auto-Retry Catch-Up @catatancompany Threads: jika slot 07:00/11:00/13:00/17:30/20:00
-    // terlewat atau timeout 12-50 menit sebelumnya, coba jalankan ulang otomatis (non-blocking).
+    // Auto-Retry & Health-Check ringan setelah seluruh post utama selesai (0 dampak ke post utama):
+    // Hanya jalan jika sisa waktu Vercel >= 22 detik dan maksimal 1 pengecekan per tick.
     let retriedCatatanSlot: string | null = null;
     if (50_000 - (Date.now() - startedAt) >= 22_000 && wibHour >= 0 && wibMin >= 0) {
       const nowMins = wibHour * 60 + wibMin;
+      const todayWib = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+
+      // 1) @catatancompany Threads (07:00, 11:00, 13:00, 17:30, 20:00) -> auto-retry +12..50 mnt
       const ccSlots: Array<{ label: string; mins: number }> = [
         { label: "07:00", mins: 7 * 60 },
         { label: "11:00", mins: 11 * 60 },
@@ -167,12 +175,6 @@ export async function POST(request: Request) {
       ];
       const missedCandidate = ccSlots.find((s) => nowMins - s.mins >= 12 && nowMins - s.mins <= 50);
       if (missedCandidate) {
-        const todayWib = new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Asia/Jakarta",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        }).format(new Date());
         const { data: existingSlot } = await sb
           .from("threads_auto_posts")
           .select("id")
@@ -189,9 +191,46 @@ export async function POST(request: Request) {
               slotLabel: missedCandidate.label,
             });
             retriedCatatanSlot = missedCandidate.label;
-          } catch {
-            // Non-blocking: biarkan tick berikutnya (+15 mnt) mencoba lagi jika masih dalam jendela 50 mnt
+          } catch (retryErr) {
+            const errDetail = Array.from(
+              retryErr instanceof Error ? retryErr.message : String(retryErr || "Unknown error")
+            )
+              .slice(0, 500)
+              .join("");
+            await sendTelegramReport(
+              `RETRY GAGAL @catatancompany (slot ${missedCandidate.label} WIB)\nTanggal: ${todayWib}\nDetail error:\n${errDetail}`
+            ).catch(() => {});
           }
+        }
+      } else if (nowMins - 15 * 60 >= 12 && nowMins - 15 * 60 <= 27) {
+        // 2) JustInCareer Daily Digest (15:00) -> cek ringan 1x di tick ~15:15 WIB
+        const { data: digest } = await sb
+          .from("threads_daily_digests")
+          .select("status, error_message")
+          .eq("digest_date", todayWib)
+          .maybeSingle();
+        if (!digest || digest.status === "failed") {
+          const detail = digest?.error_message || "Tidak ada catatan digest hari ini (kemungkinan trigger terlewat/timeout).";
+          await sendTelegramReport(
+            `CEK DIGEST 15:00 GAGAL/TERLEWAT\nTanggal: ${todayWib}\nDetail error:\n${Array.from(detail).slice(0, 500).join("")}`
+          ).catch(() => {});
+        }
+      } else if (nowMins - 19 * 60 >= 12 && nowMins - 19 * 60 <= 27) {
+        // 3) IG Reels @catatancompany (19:00) -> cek ringan 1x di tick ~19:15 WIB
+        const { data: stuckReels } = await sb
+          .from("catatancompany_reels_queue")
+          .select("status, error_message, scheduled_at")
+          .in("status", ["queued", "failed"])
+          .lte("scheduled_at", nowIso)
+          .gte("scheduled_at", `${todayWib}T00:00:00+07:00`)
+          .limit(2);
+        if (stuckReels && stuckReels.length > 0) {
+          const lines = stuckReels.map(
+            (r) => `- status=${r.status}: ${Array.from(String(r.error_message || "Belum ter-publish/masih queued")).slice(0, 200).join("")}`
+          );
+          await sendTelegramReport(
+            `CEK REELS @catatancompany 19:00\nTanggal: ${todayWib}\n${lines.join("\n")}`
+          ).catch(() => {});
         }
       }
     }
