@@ -124,6 +124,10 @@ export async function verifyJobLive(job: Pick<JobQueueRow, "apply_method" | "app
   if (!url || !/^https?:\/\//i.test(url)) {
     return { valid: false, reason: "URL apply kosong atau tidak valid." };
   }
+  // Link WhatsApp rekruter manual (wa.me) sering membatasi crawler otomatis; validasi format nomornya saja.
+  if (/^https:\/\/wa\.me\/\d{8,15}(\?.*)?$/i.test(url)) {
+    return { valid: true };
+  }
 
   try {
     const res = await fetch(url, {

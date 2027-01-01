@@ -620,11 +620,16 @@ export function buildJobDropMessages(
     | "apply_url"
     | "apply_email"
     | "email_subject"
-  >,
+  > & {
+    salary_text?: string | null;
+    summary?: string | null;
+  },
   opts?: { replacedPrimary?: boolean }
 ): { topicTag: string; messages: string[] } {
   const workLabel =
     job.work_mode === "remote" ? "remote" : job.work_mode === "hybrid" ? "hybrid" : "onsite";
+  const isWhatsappUrl =
+    job.apply_method !== "email" && /^https:\/\/wa\.me\/\d{8,15}/i.test(String(job.apply_url || ""));
   const header = opts?.replacedPrimary
     ? `Loker kemarin keburu tutup saat dicek ulang, jadi langsung diganti loker aktif lain di industri ${job.industry}.`
     : `Info loker ${workLabel} di industri ${job.industry} yang kemarin disebut sudah siap.`;
@@ -634,17 +639,30 @@ export function buildJobDropMessages(
     `Posisi: ${job.title}`,
     `Perusahaan: ${job.company}`,
     `Lokasi: ${job.location} (${workLabel})`,
+    ...(job.salary_text?.trim() ? [`Gaji: ${job.salary_text.trim()}`] : []),
+    ...(job.summary?.trim() ? [`Info: ${job.summary.trim()}`] : []),
     ...(job.apply_method === "email"
       ? [
           `Email lamaran: ${job.apply_email || ""}`,
           `Subjek email: ${job.email_subject || `Lamaran - ${job.title}`}`,
         ]
-      : [`Link apply resmi aku taruh di balasan tepat di bawah post ini.`]),
+      : [
+          isWhatsappUrl
+            ? `Kontak WhatsApp rekruter aku taruh di balasan tepat di bawah post ini.`
+            : `Link apply resmi aku taruh di balasan tepat di bawah post ini.`,
+        ]),
   ].join("\n");
 
   const replyParts: string[] = [];
   if (job.apply_method !== "email" && job.apply_url) {
-    replyParts.push(`Link apply resmi:\n${job.apply_url}`);
+    if (isWhatsappUrl) {
+      const waDigits = job.apply_url.match(/wa\.me\/(\d{8,15})/i)?.[1] || "";
+      replyParts.push(
+        `Kirim CV via WhatsApp${waDigits ? ` (+${waDigits})` : ""}:\n${job.apply_url}\nPastikan tetap cek nama perusahaan & kontrak kerja sebelum kirim data sensitif.`
+      );
+    } else {
+      replyParts.push(`Link apply resmi:\n${job.apply_url}`);
+    }
   }
   const variantSeed = `${job.company}|${job.title}|${new Date().toISOString().slice(0, 10)}`;
   let vHash = 0;
