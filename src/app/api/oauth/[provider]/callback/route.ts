@@ -105,7 +105,12 @@ export async function GET(
             p.connected_instagram_account?.username ||
             ""
           ).toLowerCase();
-          return p.id === "61598109415622" || pname.includes("catatan") || igU.includes("catatan");
+          return (
+            p.id === "61598109415622" ||
+            p.id === "1572496785940551" ||
+            pname.includes("catatan") ||
+            igU.includes("catatan")
+          );
         };
         const isMainTalentUpPage = (p: (typeof pages)[number]) => {
           const pname = (p.name || "").toLowerCase();
@@ -114,16 +119,15 @@ export async function GET(
             p.connected_instagram_account?.username ||
             ""
           ).toLowerCase();
-          return pname.includes("talent up") || igU.includes("talent_up");
+          return p.id === "1091533620707500" || pname.includes("talent up") || igU.includes("talent_up");
         };
 
         const preferredPage =
           targetMetaProvider === "meta_catatancompany"
             ? pages.find(isCatatanPage)
-            : pages.find((p) => !isCatatanPage(p) && (p.instagram_business_account?.id || p.connected_instagram_account?.id)) ||
-              pages.find(isMainTalentUpPage) ||
-              pages.find((p) => p.instagram_business_account?.id || p.connected_instagram_account?.id) ||
-              pages[0];
+            : pages.find(isMainTalentUpPage) ||
+              pages.find((p) => !isCatatanPage(p) && (p.instagram_business_account?.id || p.connected_instagram_account?.id)) ||
+              pages.find((p) => !isCatatanPage(p));
 
         let fbPageId = preferredPage?.id ?? "";
         let fbPageName = preferredPage?.name ?? "";
@@ -157,15 +161,26 @@ export async function GET(
                 s.target_ids &&
                 s.target_ids.length > 0
             );
-            if (pageScope?.target_ids?.[0]) {
-              fbPageId = pageScope.target_ids[0];
-              const pInfo = (await (
-                await fetch(
-                  `https://graph.facebook.com/v22.0/${fbPageId}?fields=id,name,access_token&access_token=${encodeURIComponent(finalToken)}`
-                )
-              ).json()) as { id?: string; name?: string; access_token?: string };
-              fbPageName = pInfo.name || fbPageName;
-              fbPageAccessToken = pInfo.access_token || fbPageAccessToken;
+            const pageIds = pageScope?.target_ids ?? [];
+            const pageCandidates = await Promise.all(
+              pageIds.map(async (pid) => {
+                const pInfo = (await (
+                  await fetch(
+                    `https://graph.facebook.com/v22.0/${pid}?fields=id,name,access_token&access_token=${encodeURIComponent(finalToken)}`
+                  )
+                ).json()) as { id?: string; name?: string; access_token?: string };
+                return { id: pInfo.id || pid, name: pInfo.name || "", access_token: pInfo.access_token || "" };
+              })
+            );
+            const matchedPage =
+              targetMetaProvider === "meta_catatancompany"
+                ? pageCandidates.find((p) => p.id === "1572496785940551" || p.id === "61598109415622" || p.name.toLowerCase().includes("catatan"))
+                : pageCandidates.find((p) => p.id === "1091533620707500" || p.name.toLowerCase().includes("talent up")) ||
+                  pageCandidates.find((p) => !p.name.toLowerCase().includes("catatan"));
+            if (matchedPage) {
+              fbPageId = matchedPage.id;
+              fbPageName = matchedPage.name || fbPageName;
+              fbPageAccessToken = matchedPage.access_token || fbPageAccessToken;
             }
           }
 
@@ -176,14 +191,25 @@ export async function GET(
                 s.target_ids &&
                 s.target_ids.length > 0
             );
-            if (igScope?.target_ids?.[0]) {
-              igUserId = igScope.target_ids[0];
-              const igInfo = (await (
-                await fetch(
-                  `https://graph.facebook.com/v22.0/${igUserId}?fields=id,username&access_token=${encodeURIComponent(finalToken)}`
-                )
-              ).json()) as { id?: string; username?: string };
-              igUsername = igInfo.username || igUsername;
+            const igIds = igScope?.target_ids ?? [];
+            const igCandidates = await Promise.all(
+              igIds.map(async (iid) => {
+                const igInfo = (await (
+                  await fetch(
+                    `https://graph.facebook.com/v22.0/${iid}?fields=id,username&access_token=${encodeURIComponent(finalToken)}`
+                  )
+                ).json()) as { id?: string; username?: string };
+                return { id: igInfo.id || iid, username: igInfo.username || "" };
+              })
+            );
+            const matchedIg =
+              targetMetaProvider === "meta_catatancompany"
+                ? igCandidates.find((ig) => ig.id === "17841480868086176" || ig.username.toLowerCase().includes("catatan"))
+                : igCandidates.find((ig) => ig.id === "17841449893005505" || ig.username.toLowerCase().includes("talent_up")) ||
+                  igCandidates.find((ig) => !ig.username.toLowerCase().includes("catatan"));
+            if (matchedIg) {
+              igUserId = matchedIg.id;
+              igUsername = matchedIg.username || igUsername;
             }
           }
         }
