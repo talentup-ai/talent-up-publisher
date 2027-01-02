@@ -91,7 +91,33 @@ async function createThreadsContainer(params: {
       throw new Error("Threads masih memproses media (timeout). Coba klik Retry.");
     }
   } else {
-    await sleep(800);
+    // Tunggu sebentar + cek status container TEXT karena Meta kadang butuh 2-5 detik propagasi sebelum threads_publish
+    for (let i = 0; i < 4; i++) {
+      await sleep(i === 0 ? 1500 : 1200);
+      try {
+        const statusRes = await fetch(
+          `${THREADS_BASE}/${creationId}?fields=status,error_message&access_token=${encodeURIComponent(
+            params.accessToken
+          )}`
+        );
+        if (!statusRes.ok) continue;
+        const statusData = (await statusRes.json().catch(() => ({}))) as {
+          status?: string;
+          error_message?: string;
+        };
+        if (statusData.status === "FINISHED") break;
+        if (statusData.status === "ERROR" || statusData.status === "EXPIRED") {
+          throw new Error(
+            `Threads processing gagal: ${statusData.error_message || statusData.status}`
+          );
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith("Threads processing gagal:")) {
+          throw err;
+        }
+        // Abaikan error cek status sementara; biarkan retry di threads_publish menangani propagasi
+      }
+    }
   }
 
   return creationId;
@@ -103,7 +129,8 @@ async function publishThreadsContainer(
   creationId: string
 ): Promise<string> {
   let lastError = "Threads publish gagal.";
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const delays = [2000, 3000, 4500];
+  for (let attempt = 0; attempt < 4; attempt++) {
     const pubRes = await fetch(`${THREADS_BASE}/${userId}/threads_publish`, {
       method: "POST",
       body: new URLSearchParams({
@@ -111,14 +138,24 @@ async function publishThreadsContainer(
         access_token: accessToken,
       }),
     });
-    const pubData = (await pubRes.json()) as { id?: string; error?: { message?: string } };
+    const pubData = (await pubRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
     if (pubRes.ok && pubData.id) {
       return pubData.id;
     }
     const msg = pubData.error?.message || pubRes.statusText;
+    const low = msg.toLowerCase();
     lastError = `Threads publish gagal: ${msg}`;
-    if (attempt === 0 && msg.toLowerCase().includes("unknown error")) {
-      await sleep(1500);
+    const isTransient =
+      low.includes("unknown error") ||
+      low.includes("does not exist") ||
+      low.includes("not ready") ||
+      low.includes("still processing") ||
+      low.includes("temporarily unavailable");
+    if (attempt < delays.length && isTransient) {
+      await sleep(delays[attempt]);
       continue;
     }
     throw new Error(lastError);
@@ -478,7 +515,7 @@ export async function publishThreadsChain(
 
   let lastPublishedId = rootId;
   for (let i = 1; i < cleanMessages.length; i++) {
-    await sleep(1000);
+    await sleep(2000);
     lastPublishedId = await createAndPublishContainer({
       userId: threadsUserId,
       accessToken: token.accessToken,
